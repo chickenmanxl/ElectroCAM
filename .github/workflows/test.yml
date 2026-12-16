@@ -7,13 +7,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: docker compose build
       - name: Numerical and geometry tests
         run: docker compose run --rm -v "$PWD/tests:/app/tests:ro" electrocam python -m unittest discover -s tests -v
       - name: Run a job over HTTP
         run: |
-          docker compose up -d
+          docker compose up -d --wait --wait-timeout 60
           curl -fsS --retry 15 --retry-connrefused http://127.0.0.1:8080/api/defaults > /dev/null
           curl -fsS -H 'X-ElectroCAM: 1' -F 'settings={"domain":"jet"}' -F 'code=G1 X-3 F8' http://127.0.0.1:8080/api/run > /tmp/job
           python - <<'PY'

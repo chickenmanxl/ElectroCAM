@@ -147,6 +147,7 @@ function display(index){
   for(let i=index-1;i>=0&&!mesh;i--)mesh=rows[i].mesh
   view.frame(pos,mesh,path,max)
   $('gap').textContent=(r?.minimum??job.gap).toFixed(3)
+  $('gap').style.color=(r?.minimum??job.gap)<+fields.minimum.value?'#ff9377':''
   $('amps').textContent=r?r.amps.toFixed(2):'—'
   $('volume').textContent=r?r.removed.toFixed(3):'0.000'
   $('time').textContent=clock(r?.elapsed||0)
@@ -163,7 +164,7 @@ function display(index){
   const width=c.width/path.length
   path.forEach((p,i)=>{
     const t=p[1]/max,h=5+50*t
-    ctx.fillStyle=feedColor(t);ctx.globalAlpha=rows.length&&i>=index?.28:.82
+    ctx.fillStyle=feedColor(t);ctx.globalAlpha=rows.length&&i>=index ? .28 : .82
     ctx.fillRect(width*i,60-h,Math.max(1,width-2),h)
   })
 }
@@ -195,11 +196,9 @@ async function execute(task){
   dirty();$('project').textContent=name
   controller=new AbortController()
   const lock=[...document.querySelectorAll('.panels input,.panels select,.panels button,.panels textarea,#reset,#preview')]
-  lock.forEach(el=>el.disabled=true)
   $('run').innerHTML=icon('stop')+'Cancel'
   status('Voxelizing…')
   try{
-    lock.forEach(el=>el.disabled=false)
     const cfg=settings()
     lock.forEach(el=>el.disabled=true)
     const form=new FormData()
@@ -237,7 +236,7 @@ function play(){
 }
 $('play').onclick=play
 $('slider').oninput=e=>{pause();display(+e.target.value)}
-$('speed').onclick=()=>{speed=speed===4?.5:speed*2;$('speed').textContent=speed+'×';if(timer){pause();play()}}
+$('speed').onclick=()=>{speed=speed===4 ? .5 : speed*2;$('speed').textContent=speed+'×';if(timer){pause();play()}}
 $('export').onclick=()=>$('menu').hidden=!$('menu').hidden
 document.addEventListener('click',e=>{if(!e.target.closest('.dropdown'))$('menu').hidden=true})
 function save(content,ext){

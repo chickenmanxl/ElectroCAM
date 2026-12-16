@@ -104,7 +104,14 @@ class Assembly:
         return result
 
     def preview(self):
-        return dict(kind="preview", shape=self.grid.shape, start=self.position.tolist(),
+        voxels = {"stock": geo.packed(self.grid.surface(self.fill))}
+        if "mask" in self.meshes:
+            voxels["mask"] = geo.packed(self.grid.surface(self.mask))
+        for role, points in self.moving.items():
+            material = np.zeros(self.grid.shape, bool)
+            material[tuple(points.T)] = True
+            voxels[role] = geo.packed(self.grid.surface(material), self.anchor*self.cfg.pitch)
+        return dict(kind="preview", voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
                     gap=self.worst, volume=self.initial*self.cfg.pitch**3,
                     meshes={k: geo.packed(m) for k, m in self.meshes.items()},
                     bounds={k: geo.bounds(m).tolist() for k, m in self.meshes.items()},

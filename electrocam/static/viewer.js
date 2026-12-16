@@ -178,7 +178,7 @@ export function viewer(){
     bg.closePath();bg.shadowBlur=25*d;bg.shadowOffsetY=10*d;bg.shadowColor='#000b';bg.fillStyle='#0a1016';if(!hidden.has('stock'))bg.fill()
     bg.shadowColor='transparent'
     const parts=[]
-    for(const [role,data] of Object.entries(job.meshes)){
+    for(const [role,data] of Object.entries($('voxelToggle').classList.contains('active') ? job.voxels : job.meshes)){
       if(!hidden.has(role))parts.push({mesh:unpack(role==='stock'&&stock?stock:data),role,
                                      offset:['tool','sleeve'].includes(role)?pos:zero})
     }
@@ -234,7 +234,11 @@ export function viewer(){
   $('fit').onclick=fit
   $('top').onclick=()=>{fit();yaw=0;tilt=Math.PI/2}
   $('front').onclick=()=>{fit();yaw=tilt=0}
-  for(const id of ['gridToggle','pathToggle'])$(id).onclick=()=>{$(id).classList.toggle('active');update()}
+  for(const id of ['gridToggle','pathToggle','voxelToggle'])$(id).onclick=()=>{
+    const active=$(id).classList.toggle('active')
+    $(id).setAttribute('aria-pressed',active)
+    update()
+  }
   new ResizeObserver(update).observe(overlay)
   return {load,show(role,visible){if(visible)hidden.delete(role);else hidden.add(role);update()},
           frame(point,surface,segments,high){pos=point;stock=surface;path=segments;maxFeed=high;update()}}

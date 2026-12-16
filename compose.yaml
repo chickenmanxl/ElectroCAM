@@ -10,3 +10,9 @@ services:
     mem_limit: 3g
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/api/defaults', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 4
+      start_period: 5s

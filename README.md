@@ -1,0 +1,74 @@
+# ElectroCAM
+
+ElectroCAM is a self-hosted, three-axis electrochemical machining simulator and G-code postprocessor. Load stock, a translating cathode, optional insulation and a toolpath. Inspect the voxel model, simulate dissolution, replay the feed schedule, and export a normalized NC program, the final STL and a CSV trace.
+
+![ElectroCAM showing the example workpiece, stepped cathode and feed-colored pass](docs/preview.png)
+
+**Use the results for simulation and process development.** The example material and interface parameters are illustrative. A computed clearance cannot guarantee a short-free cut. Verify geometry, power control, work offsets, feeds and machine behavior independently. ElectroCAM has no machine connection or hardware interlock.
+
+## Start on Ubuntu with Docker Compose
+
+Use an x86-64 host with Docker Engine and the Compose v2 plugin. The first build downloads the scientific and CAD libraries.
+
+```sh
+git clone https://github.com/chickenmanxl/ElectroCAM.git
+cd ElectroCAM
+docker compose up --build -d --wait
+```
+
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) in a current desktop browser. Click **Run simulation** to run the built-in example. The viewer uses WebGL 2 with a slower Canvas fallback. It requires no external asset service. Stop with `docker compose down`. To inspect startup problems run `docker compose logs electrocam`.
+
+Compose binds the server to loopback and limits the worker service to 3 GB. For a remote Ubuntu host, forward port 8080 with `ssh -L 8080:127.0.0.1:8080 user@host`. Keep the app on a trusted machine. It has no authentication and uses native CAD parsers. Only open trusted files. The app processes jobs locally with temporary files and holds results in the browser. Reloading clears the job.
+
+## Set up a part
+
+1. In **Assembly**, click each example model to replace it. Use closed, manifold solids. STL and OBJ coordinates are in mm. STEP uses Open CASCADE's millimeter transfer. Core 3MF supports model units, build transforms and components in one model file. Boolean-union overlapping solids within a role before exporting. Avoid self-intersections and coincident faces.
+2. Position the workpiece and fixed mask in work coordinates. Put the active cathode and moving sleeve in the same local tool coordinates. The local origin follows the program. A flat tip centered at local XYZ zero is convenient. Enter the tool's actual initial work coordinates under **Tool start**. The example stock spans X ±6, Y ±4 and Z −2 to 0 mm.
+3. Under **Process**, choose bath, jet or film. Enter the measured electrode, electrolyte and material parameters. The passive-film resistance models the anode interface. The wetting film depth describes the physical extent of liquid.
+4. In **G-code**, open or paste the source program. Choose voxel pitch ≤ minimum gap < target gap. Use several cells through important gaps and the thinnest insulation. Start coarse, then repeat with smaller pitch to check sensitivity.
+5. Click **Update preview**. Inspect the initial gap, model alignment and toolpath. The cube button switches between original and voxel-derived surfaces. Eye buttons hide geometry without changing the simulation. Drag to orbit, shift-drag to pan, scroll to zoom. The path is drawn over the solids for visibility. Preview checks initial clearance only.
+6. Run, then scrub the timeline. The top gap is the smallest swept lower bound so far. The timeline shows the selected segment's bound. Dashed lines are rapids. The chart is indexed by segment, and playback speed is in segments per second. The stock uses sampled Marching Cubes frames while metrics update for every segment. The final frame matches the exported mesh.
+7. Use **Export** for `.nc`, binary `.stl` in mm or `.csv`. The CSV includes source line, endpoint, feed, elapsed time, segment and cumulative clearance bounds, mean current, peak current density, removed volume, active cells, residual and solve count. A failed run leaves diagnostic steps available and withholds exports. Editing inputs invalidates prior results.
+
+## Program dialect
+
+| Input | Interpretation |
+| --- | --- |
+| G20, G21, G90, G91, G94 | Inch or mm, absolute or incremental XYZ, feed per minute. Defaults are mm and absolute. |
+| G0 | Unpowered linear travel. The rapid setting estimates time only. Controllers that use dogleg rapids can follow a different path. |
+| G1, G2, G3 | Feed moves require a positive modal F. XY arcs use incremental I/J or signed R, with optional helical Z. G17 and G91.1 are supported. |
+| G4 P | Dwell in seconds, up to 3600 per block. |
+| M3, M4, M5 | Explicit power on, on and off. Place commands on separate lines. Explicit mode starts off. Turn power off before rapids. Optional S on M3/M4 is preserved and has no effect on simulated voltage. |
+| M2, M30 | Program end. No executable blocks may follow. |
+
+If the source contains no power commands, the simulator assumes power on during feed and dwell and off during rapid. **No power switching is inserted** in that mode. Verify the actual power sequence separately. Comments and line numbers are discarded. Output uses G21 G90 G17 G94 and linearized XYZ endpoints with F on every G1. G0 remains rapid. Initial position is a precondition, recorded as a comment. Unsupported commands, including machine homing, work offsets, compensation, macros and rotary axes, are rejected.
+
+## Numerical model
+
+- A fixed Cartesian grid covers the stock and the swept tool bounds plus three cells of padding per side. VTK scan conversion samples solid occupancy at cell centers. Fixed and moving insulators exclude electrolyte and electrode faces. The cathode and sleeve translate by whole cells for field assembly. The controller checks continuously translated voxel boxes.
+- Bath fills free cells. Jet uses a vertical cylinder around the tool datum with a surface film out to twice the jet radius. Film alone wets cells within a specified distance of stock. Only six-connected liquid regions touching both electrodes conduct. A powered step with no such path stops the job.
+- A cell-centered finite-volume discretization solves ∇·(κ∇φ) = 0 for uniform conductivity κ. Insulators, dry faces and grid walls have zero normal flux. At each electrode the half-cell electrolyte resistance is in series with an area-specific polarization resistance. The anode includes an additional passive-film resistance. With pitch h in meters, face current density is the electrode-to-liquid potential drop divided by h/(2κ) + R. The anode is at applied voltage and the cathode at zero. Jacobi-preconditioned conjugate gradients must meet residual and current-balance checks. Unchanged discrete configurations reuse the field.
+- Current below the anode threshold carries charge without dissolving metal. Above threshold the normal recession speed in SI units is η M j/(ρ z F), where F is the Faraday constant. The solver sums face contributions into fractional cell volume. Updates remove at most 0.3 cell volumes at the fastest cell before redistribution. A depleted cell's excess transfers to unmasked face neighbors in proportion to remaining material. If capacity is inadequate, the step ends at the first depletion. Partly filled cells still block current and motion until empty.
+- The planner subdivides moves at a pitch or less, refining to half a pitch for depth changes, changing clearance and close passes. It estimates approach over the next pitch and uses nearby recession and proportional gap feedback to cap the programmed feed. It retries slower feeds for an approaching obstruction within the same move. This is a local heuristic. The target is a setpoint and can be missed. The solver does not change the requested path to avoid obstacles.
+- The clearance check uses the maximum-coordinate distance between voxel boxes, including insulation. For each half segment of length L with endpoint gaps a and b, (a + b − L)/2 bounds clearance from below because translation by L can change distance by at most L. The check uses the pre-erosion stock. It can reject feasible motion. Any bound below the configured floor stops output.
+- Marching Cubes extracts the 0.5 fill isosurface. Fine edges may round off and STL volume can differ from the fractional volume ledger. The model assumes equipotential metal, including disconnected fragments, and omits thermal effects, flow, bubbles, debris, deflection, acceleration and transient chemistry. Calibrate against measured current, removal and geometry before interpreting predictions.
+
+### Scope and runtime limits
+
+One worker runs at a time. Per job limits include 32 MiB total request size, 500,000 source characters, 1 million input triangles per model, 600,000 grid cells, 10,000 parsed blocks, 5,000 output segments, 3,000 field solves and 30 minutes. Reduce the simulated region, split the program at a known state or increase pitch if the model is too large. Re-importing an STL loses fractional occupancy. The CPU solver targets small local studies. There is no automatic path generation from a target solid or STEP solid export.
+
+### Development and tests
+
+Use Python 3.12 with the native libraries in the Dockerfile.
+
+```sh
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest discover -s tests -v
+python -m uvicorn electrocam.server:app --host 127.0.0.1 --port 8080
+```
+
+The tests cover the parallel-plate analytical solution, Faraday charge balance, passivation, wetting, masks, CAD imports, arc direction, modal conversion, infeasible paths, feed-controlled plunging and output round trips. GitHub Actions builds the Compose image, runs the numerical tests inside it and submits a job over HTTP.
+
+For background see [COMSOL's current distribution equations](https://doc.comsol.com/6.4/doc/com.comsol.help.edecm/edecm_ug_modeling.05.06.html) and [electrochemical machining of a microbore](https://doc.comsol.com/6.4/doc/com.comsol.help.models.edecm.ecm_microbore/ecm_microbore.html). The controller, wetting approximations and defaults here are specific to ElectroCAM.

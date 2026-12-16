@@ -57,7 +57,7 @@
         <div id="output" hidden><hr><h3>Optimized program</h3><textarea id="result" aria-label="Optimized G-code" readonly></textarea></div>
       </section>
     </div>
-    <div class="foot"><button id="preview"><i data-icon="cube"></i>Update preview</button></div>
+    <div class="foot"><div class="notice">Simulation only · Verify before machining</div><button id="preview"><i data-icon="cube"></i>Update preview</button></div>
   </aside>
   <article>
     <div class="metrics">
@@ -75,6 +75,7 @@
         <button id="minus" title="Zoom out"><i data-icon="minus"></i></button>
         <button id="top" title="Top view">XY</button>
         <button id="front" title="Front view">XZ</button>
+        <button id="voxelToggle" title="Show voxel surfaces" aria-pressed="false"><i data-icon="cube"></i></button>
         <button id="gridToggle" title="Floor grid" class="active"><i data-icon="grid"></i></button>
         <button id="pathToggle" title="Toolpath" class="active"><i data-icon="path"></i></button>
       </div>
@@ -96,6 +97,7 @@
 <dialog id="guide">
   <h2>Setting up an ECM job</h2>
   <p>Click a model to replace it. Use millimeters and align your workpiece and fixed mask to the same origin. The local cathode origin follows XYZ. A sleeve travels with it. Insulators block current and count toward clearance.</p>
+  <p>Use the cube button in the viewport to compare voxel surfaces with the imported solids. Missing features require finer resolution. During playback the workpiece follows the simulated surface.</p>
   <p>Enter the actual starting XYZ. Set the voxel pitch smaller than your minimum gap and resolve thin features with multiple cells. Check the preview, then run and inspect the full path. Orange or red warnings block export.</p>
   <p>Feed is capped at the programmed value. The minimum shown during a run is a conservative swept bound for the voxel model. The timeline shows the individual segment bound. The preview shows only the initial gap.</p>
   <p>Bath fills free space. Jet wets a vertical cylinder at the tool origin with surface spread up to twice its radius. Film wets only the region within the specified thickness of the stock.</p>

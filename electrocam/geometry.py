@@ -234,7 +234,7 @@ class Grid:
         return obj
 
 
-def packed(mesh):
+def packed(mesh, offset=(0, 0, 0)):
     """Little-endian positions and triangle indices for WebGL."""
     normals = vtk.vtkPolyDataNormals()
     normals.SetInputData(mesh)
@@ -243,6 +243,7 @@ def packed(mesh):
     normals.Update()
     mesh = normals.GetOutput()
     v = vtk_to_numpy(mesh.GetPoints().GetData()).astype("<f4")
+    v -= np.asarray(offset, dtype="<f4")
     idx = vtk_to_numpy(mesh.GetPolys().GetConnectivityArray()).astype("<u4")
     return [base64.b64encode(a.tobytes()).decode() for a in (v, idx)]
 
