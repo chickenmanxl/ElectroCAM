@@ -1,0 +1,5 @@
+*
+!requirements.txt
+!electrocam/
+!electrocam/**
+**/__pycache__/

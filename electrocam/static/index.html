@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ElectroCAM · ECM workspace</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 36 36" width="35" height="35" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"><path d="M3 10 18 2l15 8-15 8zM3 17.5l15 8 15-8M3 25l15 8 15-8"/></svg>Electro<span>CAM</span></div>
+  <div class="project"><i data-icon="folder"></i><span id="project">Serpentine pass</span></div>
+  <div class="actions">
+    <button id="reset" title="Restore sample project"><i data-icon="reset"></i><span>Load example</span></button>
+    <div class="dropdown">
+      <button id="export" disabled><i data-icon="download"></i>Export<i data-icon="chevron"></i></button>
+      <div id="menu" hidden>
+        <button id="nc">Optimized G-code</button><button id="stl">Final mesh · STL</button><button id="csv">Segment data · CSV</button>
+      </div>
+    </div>
+    <button class="primary" id="run"><i data-icon="play"></i>Run simulation</button>
+  </div>
+</header>
+<main>
+  <aside>
+    <div class="setup"><h2>Job setup</h2><button id="help" title="Setup guide"><i data-icon="help"></i></button></div>
+    <nav><button data-tab="assembly" class="selected">Assembly</button><button data-tab="process">Process</button><button data-tab="program">G-code</button></nav>
+    <div class="panels">
+      <section id="assembly">
+        <h3>Geometry <small>mm</small></h3>
+        <div id="models"></div>
+        <p class="hint">STEP, STL, 3MF or OBJ · Closed solids</p>
+        <hr>
+        <h3>Tool start <small>mm</small></h3>
+        <div class="fields triple" id="start"></div>
+        <p class="hint">Tool models use local coordinates. Stock and masks use work coordinates.</p>
+        <hr>
+        <h3>Resolution &amp; gap <small>mm</small></h3>
+        <div class="fields" id="grid"></div>
+      </section>
+      <section id="process" hidden>
+        <h3>Electrolyte</h3>
+        <label>Wetting model<select id="domain"><option value="bath">Submerged bath</option><option value="jet">Local jet + film</option><option value="film">Surface film</option></select></label>
+        <div class="fields" id="wet"></div>
+        <hr><h3>Electrode interfaces</h3>
+        <div class="fields" id="resistance"></div>
+        <hr><h3>Workpiece material</h3>
+        <div class="fields" id="material"></div>
+        <hr><h3>Motion</h3>
+        <div class="fields" id="motion"></div>
+      </section>
+      <section id="program" hidden>
+        <h3>Source program <button id="openCode"><i data-icon="upload"></i>Open</button></h3>
+        <input type="file" hidden id="codeFile" accept=".nc,.gcode,.tap,.ngc,.txt,.cnc">
+        <textarea id="code" spellcheck="false" aria-label="Source G-code"></textarea>
+        <p class="hint">G0, G1, XY arcs and G4 P in seconds. M3/M4 turn power on and M5 turns it off. Without power commands, all feed moves and dwells are powered.</p>
+        <div id="output" hidden><hr><h3>Optimized program</h3><textarea id="result" aria-label="Optimized G-code" readonly></textarea></div>
+      </section>
+    </div>
+    <div class="foot"><button id="preview"><i data-icon="cube"></i>Update preview</button></div>
+  </aside>
+  <article>
+    <div class="metrics">
+      <div><label>Minimum gap</label><strong id="gap">—</strong> mm</div>
+      <div><label>Current</label><strong id="amps">—</strong> A</div>
+      <div><label>Removed volume</label><strong id="volume">—</strong> mm³</div>
+      <div><label>Simulated time</label><strong id="time">00:00</strong></div>
+    </div>
+    <div id="stage">
+      <canvas id="floor"></canvas><canvas id="scene"></canvas><canvas id="overlay"></canvas>
+      <div class="badge" id="status">Preparing preview</div>
+      <div id="tools">
+        <button id="fit" title="Fit and reset view"><i data-icon="fit"></i></button>
+        <button id="plus" title="Zoom in"><i data-icon="plus"></i></button>
+        <button id="minus" title="Zoom out"><i data-icon="minus"></i></button>
+        <button id="top" title="Top view">XY</button>
+        <button id="front" title="Front view">XZ</button>
+        <button id="gridToggle" title="Floor grid" class="active"><i data-icon="grid"></i></button>
+        <button id="pathToggle" title="Toolpath" class="active"><i data-icon="path"></i></button>
+      </div>
+      <div id="legend"><span id="legendTitle">Programmed feed</span> <span class="units">mm/min</span><div class="gradient"></div><div id="ticks"></div></div>
+      <div id="message" role="alert" hidden></div>
+    </div>
+    <div class="playback">
+      <div class="transport">
+        <button id="play" disabled title="Play or pause"><i data-icon="play"></i></button>
+        <div class="timeline"><div class="timelineLabel"><b id="frameLabel">Toolpath</b><span id="values"></span></div>
+          <canvas id="chart"></canvas><input type="range" id="slider" min="0" max="0" value="0" disabled aria-label="Simulation segment">
+        </div>
+        <button id="speed" title="Playback speed">1×</button>
+      </div>
+      <div class="details"><span id="stats"></span><span id="coords"></span><span class="tip">Drag to orbit · Shift + drag to pan · Scroll to zoom</span></div>
+    </div>
+  </article>
+</main>
+<dialog id="guide">
+  <h2>Setting up an ECM job</h2>
+  <p>Click a model to replace it. Use millimeters and align your workpiece and fixed mask to the same origin. The local cathode origin follows XYZ. A sleeve travels with it. Insulators block current and count toward clearance.</p>
+  <p>Enter the actual starting XYZ. Set the voxel pitch smaller than your minimum gap and resolve thin features with multiple cells. Check the preview, then run and inspect the full path. Orange or red warnings block export.</p>
+  <p>Feed is capped at the programmed value. The minimum shown during a run is a conservative swept bound for the voxel model. The timeline shows the individual segment bound. The preview shows only the initial gap.</p>
+  <p>Bath fills free space. Jet wets a vertical cylinder at the tool origin with surface spread up to twice its radius. Film wets only the region within the specified thickness of the stock.</p>
+  <p><b>Simulation only.</b> Material properties are illustrative. Verify controller syntax, power timing and clearance independently. The model cannot prevent real shorts.</p>
+  <button class="primary" id="closeGuide">Close</button>
+</dialog>
+<script type="module" src="app.js"></script>
+</body></html>

@@ -1,0 +1,254 @@
+import {viewer,feedColor} from './viewer.js'
+const $=id=>document.getElementById(id)
+const icons={
+  folder:'M3 6a1 1 0 0 1 1-1h6l2 3h9v11H3Z',
+  reset:'M3 11a9 9 0 1 1 2 7M3 4v7h7',
+  download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
+  upload:'M12 15V3M7 8l5-5 5 5M4 16v5h16v-5',
+  chevron:'m6 9 6 6 6-6',play:'M6 4v16l13-8Z',pause:'M8 5v14m8-14v14',
+  help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3q-1 0-1 2m0 3v.1',
+  cube:'m3 7 9-5 9 5v10l-9 5-9-5Zm0 0 9 5 9-5m-9 5v10',
+  tool:'M5 5a7 3 0 1 1 14 0 7 3 0 1 1-14 0v9q7 5 14 0V5M9 16v5q3 2 6 0v-5',
+  mask:'m2 10 10-6 10 6-10 6ZM2 15l10 6 10-6',
+  sleeve:'M5 6a7 3 0 1 1 14 0 7 3 0 1 1-14 0v12q7 5 14 0V6',
+  fit:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',plus:'M4 12h16M12 4v16',minus:'M4 12h16',
+  grid:'M3 3h18v18H3ZM3 9h18M3 15h18M9 3v18m6-18v18',
+  path:'M6 5h10a4 4 0 0 1 0 8H8a3 3 0 0 0 0 6h9m-3-3 3 3-3 3M6 5a2 2 0 1 0-4 0 2 2 0 1 0 4 0',
+  eye:'M2 12q10-15 20 0-10 15-20 0M16 12a4 4 0 1 0-8 0 4 4 0 1 0 8 0',
+  hide:'M3 3l18 18M2 12q10-15 20 0-10 15-20 0',close:'M5 5l14 14M5 19 19 5',stop:'M5 5h14v14H5Z'
+}
+function icon(k,size=17){
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${['play','stop'].includes(k)?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k]}"/></svg>`
+}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
+const view=viewer(), files={}, fields={}
+let defaults, job, rows=[], result, current=0, timer, controller, speed=1
+const roles=[
+  ['stock','Workpiece','cube','#94bddf','Example · 12 × 8 × 2 mm'],
+  ['tool','Active cathode','tool','#ffab65','Example · Stepped tool'],
+  ['mask','Fixed mask','mask','#b79aff','Optional · Add model'],
+  ['sleeve','Tool insulation','sleeve','#60d9bf','Optional · Add model']
+]
+function models(){
+  $('models').replaceChildren()
+  for(const [role,title,symbol,color,fallback] of roles){
+    const optional=role==='mask'||role==='sleeve',empty=optional&&!files[role]
+    const div=document.createElement('div')
+    div.className='model'+(empty?' empty':'')
+    div.innerHTML=`<button class="file" title="Import ${title}"><i style="color:${color}">${icon(symbol,21)}</i><span>${title}<small></small></span></button>
+      <input type="file" hidden accept=".step,.stp,.stl,.obj,.3mf">
+      <button title="Toggle ${title}" class="toggle">${icon(empty?'plus':'eye')}</button>`
+    div.querySelector('small').textContent=files[role]?.name||fallback
+    const input=div.querySelector('input')
+    div.querySelector('.file').onclick=()=>input.click()
+    input.onchange=()=>{
+      if(input.files.length){files[role]=input.files[0];models();dirty()}
+    }
+    const toggle=div.querySelector('.toggle')
+    let visible=true
+    view.show(role,true)
+    toggle.onclick=()=>{
+      if(empty)return input.click()
+      visible=!visible;view.show(role,visible);toggle.innerHTML=icon(visible?'eye':'hide')
+    }
+    if(files[role]){
+      const clear=document.createElement('button')
+      clear.title=optional?'Remove':'Restore example model';clear.innerHTML=icon('close')
+      clear.onclick=()=>{delete files[role];models();dirty()}
+      div.append(clear)
+    }
+    $('models').append(div)
+  }
+}
+function inputs(panel,labels){
+  for(const [key,name] of Object.entries(labels)){
+    const el=document.createElement('label')
+    el.textContent=name
+    const input=document.createElement('input')
+    input.type='number';input.step='any';input.required=true
+    fields[key]=input
+    el.append(input);$(panel).append(el)
+  }
+}
+inputs('start',{x:'X',y:'Y',z:'Z'})
+inputs('grid',{pitch:'Voxel pitch',target:'Target gap',minimum:'Minimum gap'})
+inputs('wet',{conductivity:'Conductivity [S/m]',voltage:'Voltage [V]',radius:'Jet radius [mm]',thickness:'Film depth [mm]'})
+inputs('resistance',{anode_r:'Anode [µΩ·m²]',cathode_r:'Cathode [µΩ·m²]',film_r:'Passive film [µΩ·m²]',threshold:'Threshold [A/cm²]'})
+inputs('material',{mass:'Molar mass [g/mol]',density:'Density [g/cm³]',charge:'Valence',efficiency:'Efficiency [0–1]'})
+inputs('motion',{max_feed:'Feed cap [mm/min]',rapid:'Rapid [mm/min]'})
+function domain(){
+  fields.radius.parentElement.hidden=$('domain').value!=='jet'
+  fields.thickness.parentElement.hidden=$('domain').value==='bath'
+}
+$('domain').onchange=domain
+function tab(id){
+  document.querySelectorAll('[data-tab]').forEach(el=>{
+    el.classList.toggle('selected',el.dataset.tab===id)
+    $(el.dataset.tab).hidden=el.dataset.tab!==id
+  })
+  document.querySelector('.panels').scrollTop=0
+}
+document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>tab(el.dataset.tab))
+function settings(){
+  const obj={domain:$('domain').value,start:[]}
+  for(const [key,el] of Object.entries(fields)){
+    if(!el.checkValidity()){
+      tab(el.closest('section').id);el.reportValidity()
+      throw Error('Enter a number for '+el.parentElement.textContent)
+    }
+    if(['x','y','z'].includes(key))obj.start.push(+el.value)
+    else obj[key]=+el.value
+  }
+  return obj
+}
+function status(text,color='var(--teal)'){
+  $('status').textContent=text;$('status').style.setProperty('--dot',color)
+}
+function dirty(){
+  pause()
+  result=null;rows=[];current=0
+  $('menu').hidden=$('output').hidden=$('message').hidden=true
+  $('export').disabled=$('play').disabled=$('slider').disabled=true
+  $('slider').value=0;$('slider').max=0
+  $('project').textContent=files.stock?.name||'Custom job'
+  status('Inputs changed · Preview out of date','#ffc56f')
+  $('frameLabel').textContent='Awaiting preview'
+  for(const k of ['gap','amps','time','volume','values','coords','stats'])$(k).textContent='—'
+  $('chart').width=$('chart').width
+}
+document.querySelector('.panels').addEventListener('input',dirty)
+$('openCode').onclick=()=>$('codeFile').click()
+$('codeFile').onchange=async e=>{
+  const file=e.target.files[0]
+  if(!file)return
+  $('code').value=await file.text();dirty();$('project').textContent=file.name;e.target.value=''
+}
+function reset(){
+  for(const k in files)delete files[k]
+  models()
+  const s=defaults.settings
+  for(const k in fields)fields[k].value=s[k]??s.start['xyz'.indexOf(k)]
+  $('domain').value=s.domain;domain();$('code').value=defaults.code
+  $('project').textContent='Serpentine pass';tab('assembly');execute('preview')
+}
+$('reset').onclick=()=>{if(confirm('Replace current inputs and results with the example?'))reset()}
+$('help').onclick=()=>$('guide').showModal()
+$('closeGuide').onclick=()=>$('guide').close()
+function clock(sec){
+  const n=Math.floor(sec)
+  return [Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':')
+}
+function display(index){
+  current=index
+  const r=rows[index-1],pos=r?.end||job.start
+  const path=rows.length?rows.map(r=>[r.end,r.feed,r.mode]):job.path
+  const max=Math.max(.0001,...path.map(p=>p[1]))
+  let mesh=null
+  for(let i=index-1;i>=0&&!mesh;i--)mesh=rows[i].mesh
+  view.frame(pos,mesh,path,max)
+  $('gap').textContent=(r?.minimum??job.gap).toFixed(3)
+  $('amps').textContent=r?r.amps.toFixed(2):'—'
+  $('volume').textContent=r?r.removed.toFixed(3):'0.000'
+  $('time').textContent=clock(r?.elapsed||0)
+  $('coords').textContent=pos.map((x,i)=>'XYZ'[i]+' '+x.toFixed(3)).join('  ')+' mm'
+  $('slider').max=rows.length;$('slider').value=index
+  $('frameLabel').textContent=rows.length?`Segment ${index} / ${rows.length}`:'Toolpath preview'
+  $('values').textContent=r?`L${r.line} · ${r.mode} · ${r.feed.toFixed(3)} mm/min · ${r.gap.toFixed(3)} mm`:
+    rows.length?'Start':path.length+' motion blocks'
+  $('stats').textContent=job.shape.join(' × ')+' cells'
+  $('legendTitle').textContent=rows.length?'Simulated feed':'Programmed feed'
+  $('ticks').innerHTML=[0,.25,.5,.75,1].map(t=>'<span>'+Number((t*max).toPrecision(3))+'</span>').join('')
+  const c=$('chart'),ctx=c.getContext('2d')
+  c.width=c.clientWidth*2;c.height=60
+  const width=c.width/path.length
+  path.forEach((p,i)=>{
+    const t=p[1]/max,h=5+50*t
+    ctx.fillStyle=feedColor(t);ctx.globalAlpha=rows.length&&i>=index?.28:.82
+    ctx.fillRect(width*i,60-h,Math.max(1,width-2),h)
+  })
+}
+function accept(data){
+  if(data.kind==='error')throw Error(data.message)
+  if(data.kind==='preview'){
+    job=data;view.load(job);display(0)
+    if(data.gap<+fields.minimum.value){
+      throw Error('Initial gap is below the minimum. Check the tool start, pitch and coordinate frames.')
+    }
+    status('Preview ready')
+  }else if(data.kind==='step'){
+    rows.push(data);display(rows.length);status('Simulating · '+Math.floor(data.progress*100)+'%')
+  }else if(data.kind==='done'){
+    result=data;rows.at(-1).mesh=data.mesh;display(rows.length)
+    $('result').value=data.code;$('output').hidden=false;$('export').disabled=false
+    status('Simulation complete')
+  }
+}
+function fail(err){
+  const cancelled=err.name==='AbortError'
+  status(cancelled?'Cancelled':'Check job',cancelled?'#ffc56f':'#ff9377')
+  $('message').hidden=false
+  $('message').textContent=cancelled?'Simulation cancelled. Export is disabled.':err.message
+}
+async function execute(task){
+  if(controller)return
+  const name=$('project').textContent
+  dirty();$('project').textContent=name
+  controller=new AbortController()
+  const lock=[...document.querySelectorAll('.panels input,.panels select,.panels button,.panels textarea,#reset,#preview')]
+  lock.forEach(el=>el.disabled=true)
+  $('run').innerHTML=icon('stop')+'Cancel'
+  status('Voxelizing…')
+  try{
+    lock.forEach(el=>el.disabled=false)
+    const cfg=settings()
+    lock.forEach(el=>el.disabled=true)
+    const form=new FormData()
+    form.append('settings',JSON.stringify(cfg));form.append('code',$('code').value)
+    for(const [k,v] of Object.entries(files))form.append(k,v)
+    const response=await fetch('/api/'+task,{method:'POST',headers:{'X-ElectroCAM':'1'},body:form,signal:controller.signal})
+    if(!response.ok)throw Error((await response.json()).detail||response.statusText)
+    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+    let tail='',received=false
+    while(true){
+      const {value,done}=await reader.read()
+      if(done)break
+      const lines=(tail+value).split('\n');tail=lines.pop()
+      for(const line of lines){accept(JSON.parse(line));received=true}
+    }
+    if(!received||(task==='run'&&!result))throw Error('Simulation stream ended early')
+  }catch(err){controller.abort();fail(err)}
+  finally{
+    controller=null;lock.forEach(el=>el.disabled=false)
+    $('play').disabled=$('slider').disabled=!rows.length
+    $('run').innerHTML=icon('play')+'Run simulation'
+  }
+}
+$('run').onclick=()=>controller?controller.abort():execute('run')
+$('preview').onclick=()=>execute('preview')
+function pause(){clearInterval(timer);timer=null;$('play').innerHTML=icon('play')}
+function play(){
+  if(timer)return pause()
+  if(current>=rows.length)display(0)
+  $('play').innerHTML=icon('pause')
+  timer=setInterval(()=>{
+    display(current+1)
+    if(current>=rows.length)pause()
+  },100/speed)
+}
+$('play').onclick=play
+$('slider').oninput=e=>{pause();display(+e.target.value)}
+$('speed').onclick=()=>{speed=speed===4?.5:speed*2;$('speed').textContent=speed+'×';if(timer){pause();play()}}
+$('export').onclick=()=>$('menu').hidden=!$('menu').hidden
+document.addEventListener('click',e=>{if(!e.target.closest('.dropdown'))$('menu').hidden=true})
+function save(content,ext){
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([content]));a.download='ElectroCAM.'+ext
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);$('menu').hidden=true
+}
+$('nc').onclick=()=>save(result.code,'nc')
+$('stl').onclick=()=>save(Uint8Array.from(atob(result.stl),s=>s.charCodeAt(0)),'stl')
+$('csv').onclick=()=>{
+  const header='source_line,mode,x_mm,y_mm,z_mm,feed_mm_min,time_s,gap_bound_mm,minimum_mm,current_A,peak_A_cm2,removed_mm3,active_cells,relative_residual,field_solves'
+  save([header,...rows.map(r=>[r.line,r.mode,...r.end,r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves].join(','))].join('\n'),'csv')
+}
+try{defaults=await (await fetch('/api/defaults')).json();reset()}catch(err){fail(err)}
