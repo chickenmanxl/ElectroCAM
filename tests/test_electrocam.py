@@ -139,7 +139,7 @@ class MotionTests(unittest.TestCase):
     def test_invalid_settings_and_resource_bounds(self):
         with self.assertRaises(ValueError):
             Settings(minimum=.1, pitch=.2)
-        with self.assertRaisesRegex(ValueError, "600,000"):
+        with self.assertRaisesRegex(ValueError, "2,000,000"):
             Assembly(Settings(), "G0 Z2000", {})
 
 

@@ -8,6 +8,7 @@ from scipy.spatial import cKDTree
 
 from . import geometry as geo
 from .gcode import parse
+from .window import StockWindow, display_mesh
 from .physics import electrolyte, erode, solve
 
 DEMO = """(ElectroCAM / serpentine pass)
@@ -40,11 +41,17 @@ class Assembly:
             except Exception as err:
                 raise ValueError(f"Cannot import {role}. {err}") from err
         path = np.array([cfg.start] + [m.end for m in self.moves])
-        g = self.grid = geo.Grid(self.meshes, path, cfg.pitch)
-        self.fill = g.voxelize(self.meshes["stock"]).astype(float)
-        self.mask = (g.voxelize(self.meshes["mask"]) if "mask" in self.meshes
-                     else np.zeros(g.shape, bool))
         self.anchor = np.rint(path[0]/cfg.pitch).astype(int)
+        self.window = None
+        if cfg.scope == "window":
+            self.window = StockWindow(self.meshes, cfg, self.anchor)
+            g = self.grid = self.window.grid
+            self.fill, self.mask = self.window.load(self.anchor)
+        else:
+            g = self.grid = geo.Grid(self.meshes, path, cfg.pitch)
+            self.fill = g.voxelize(self.meshes["stock"]).astype(float)
+            self.mask = (g.voxelize(self.meshes["mask"]) if "mask" in self.meshes
+                         else np.zeros(g.shape, bool))
         moving = {}
         for role in ("tool", "sleeve"):
             if role in self.meshes:
@@ -70,6 +77,24 @@ class Assembly:
         self.worst = self.gap(path[0])
         self.frame_bytes = 0
 
+    def recenter(self):
+        # Only shift between committed segments. Failed feed trials must never
+        # publish their intermediate stock state to the sparse backing store.
+        if not self.window:
+            return
+        anchor = np.rint(self.position/self.cfg.pitch).astype(int)
+        if np.array_equal(anchor, self.anchor):
+            return
+        self.window.save(self.fill)
+        self.anchor = anchor
+        self.fill, self.mask = self.window.load(anchor)
+        self.initial = self.fill.sum()
+        self.tree = self.previous = self.cache = None
+
+    def removed_volume(self):
+        prior = self.window.removed if self.window else 0.
+        return (prior + self.initial-self.fill.sum())*self.cfg.pitch**3
+
     def gap(self, pos, nearest=False):
         # L-infinity distance between translated closed voxel boxes. Conservative
         # with respect to Euclidean separation, including the two insulators.
@@ -79,8 +104,14 @@ class Assembly:
         distances, indices = self.tree.query(moving, p=np.inf)
         low = distances.min()
         g = float((low-1)*self.cfg.pitch)
+        if self.window:
+            # Treat all unknown space beyond the window as occupied. This
+            # also provides a finite lower bound while traversing open air.
+            outside = min(moving.min(), (np.asarray(self.grid.shape)-1-moving.max(axis=0)).min())
+            g = min(g, float(outside*self.cfg.pitch))
         if nearest:
             near = indices[distances <= low+.5]
+            near = near[near < self.tree.n]
             return g, tuple(self.tree.data[np.unique(near)].astype(int).T)
         return g
 
@@ -104,18 +135,27 @@ class Assembly:
         return result
 
     def preview(self):
-        voxels = {"stock": geo.packed(self.grid.surface(self.fill))}
+        voxels = {"stock": geo.packed(self.grid.surface(self.fill, allow_empty=bool(self.window)))}
         if "mask" in self.meshes:
-            voxels["mask"] = geo.packed(self.grid.surface(self.mask))
+            voxels["mask"] = geo.packed(self.grid.surface(self.mask, allow_empty=bool(self.window)))
         for role, points in self.moving.items():
             material = np.zeros(self.grid.shape, bool)
             material[tuple(points.T)] = True
             voxels[role] = geo.packed(self.grid.surface(material), self.anchor*self.cfg.pitch)
         return dict(kind="preview", voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
-                    gap=self.worst, volume=self.initial*self.cfg.pitch**3,
+                    gap=self.worst, volume=None if self.window else self.initial*self.cfg.pitch**3,
+                    window=self.window_info(),
+                    export_shape=self.window.export_grid.shape if self.window else self.grid.shape,
                     meshes={k: geo.packed(m) for k, m in self.meshes.items()},
                     bounds={k: geo.bounds(m).tolist() for k, m in self.meshes.items()},
                     path=[[m.end.tolist(), m.feed, m.mode] for m in self.moves if m.mode != "cmd"])
+
+    def window_info(self):
+        if not self.window:
+            return None
+        lo = self.grid.lower*self.cfg.pitch
+        hi = lo + np.array(self.grid.shape)*self.cfg.pitch
+        return [lo.tolist(), hi.tolist()]
 
     def segment(self, move):
         cfg, p = self.cfg, self.cfg.pitch
@@ -148,7 +188,7 @@ class Assembly:
         if field is not None:
             # Local recession and proportional gap feedback with a commanded ceiling.
             local = field.rate[near]*p*60
-            recession = float(np.percentile(local, 20))
+            recession = float(np.percentile(local, 20)) if local.size else 0.
             closing = max(0., (gap-last)/ds)
             horizon = min(length, p)
             lookahead = self.gap(pos + direction*horizon)
@@ -224,6 +264,7 @@ class Assembly:
                 if count > 5000:
                     raise ValueError("Exceeded 5,000 segments. Increase pitch or shorten the path.")
                 try:
+                    self.recenter()
                     end, feed, seconds, bound = self.segment(m)
                     feed, data = self.advance(m, end, feed, seconds, cancelled)
                     amps, peak, residual, cells = data
@@ -239,14 +280,23 @@ class Assembly:
                 row = dict(kind="step", line=m.line, mode=m.mode, end=end.tolist(), feed=feed,
                            elapsed=self.elapsed, gap=bound, minimum=self.worst, amps=amps,
                            peak=peak, residual=residual, active=cells, solves=self.solves,
-                           removed=(self.initial-self.fill.sum())*p**3,
+                           removed=self.removed_volume(),
                            progress=self.distance/self.total if self.total else 1.)
                 if self.distance >= next_frame and self.frame_bytes < 24_000_000:
-                    row["mesh"] = geo.packed(self.grid.surface(self.fill))
+                    row["mesh"] = geo.packed(self.grid.surface(self.fill, allow_empty=bool(self.window)))
+                    row["window"] = self.window_info()
                     self.frame_bytes += sum(map(len, row["mesh"]))
                     next_frame = self.distance+max(p, self.total/48)
                 yield row
                 if np.array_equal(self.position, m.end):
                     break
-        mesh = geo.closed(self.grid.surface(self.fill))
-        yield dict(kind="done", code="\n".join(out)+"\n", mesh=geo.packed(mesh), stl=geo.stl(mesh))
+        if self.window:
+            yield dict(kind="rebuild")
+            surface = self.window.final_surface(self.fill)
+            self.initial = self.fill.sum()
+        else:
+            surface = self.grid.surface(self.fill)
+        mesh = geo.closed(surface, limit=2_000_000)
+        preview = display_mesh(mesh)
+        yield dict(kind="done", code="\n".join(out)+"\n", mesh=geo.packed(preview),
+                   simplified=preview is not mesh, stl=geo.stl(mesh))

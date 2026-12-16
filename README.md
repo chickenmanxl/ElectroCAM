@@ -20,6 +20,20 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080) in a current desktop browser
 
 Compose binds the server to loopback and limits the worker service to 3 GB. For a remote Ubuntu host, forward port 8080 with `ssh -L 8080:127.0.0.1:8080 user@host`. Keep the app on a trusted machine. It has no authentication and uses native CAD parsers. Only open trusted files. The app processes jobs locally with temporary files and holds results in the browser. Reloading clears the job.
 
+## Larger parts and finer resolution
+
+In **Assembly → Simulation region**, choose **Moving tool window** for a local cut on large stock. Enter the voxel pitch and the margin around the tool. **Update preview** reports separate cell counts for the solve and the final STL. Use the viewport cube to switch between a close-up of the voxel window and the original assembly with the window outlined.
+
+A test with a 50 × 50 × 10 mm workpiece, the example cathode, 0.1 mm pitch and a 1.5 mm margin used **303,104 cells per window**. The full stock reconstruction used 27,139,816 cells once at export. The test was a short jet pass. A smaller tool also passed a 0.05 mm pitch test. Runtime still grows with tool size, wet volume, path length and resolution.
+
+The window moves on a fixed world lattice. It stores fractional changes so a return pass cuts the previously eroded surface. The window walls block current and only material inside the window can dissolve. **Keep Full assembly for a bath whenever feasible.** Repeat local studies with a wider margin to check current, volume and gap sensitivity.
+
+## Materials and electrolytes
+
+Open **Process** to choose iron, aluminum, copper, nickel or titanium. Choose a conductivity preset for aqueous NaCl or NaNO₃ at 5, 10 or 15 wt% and 20 °C, or enter a measured conductivity. All values remain editable. Workpiece presets populate mass, density and assumed valence. Salt presets populate conductivity. Efficiency, passivation and polarization require separate calibration.
+
+See the **[process and resolution guide](docs/process.md)** for a worked example, option definitions, reference values, model assumptions, checks for window size and troubleshooting.
+
 ## Set up a part
 
 1. In **Assembly**, click each example model to replace it. Use closed, manifold solids. STL and OBJ coordinates are in mm. STEP uses Open CASCADE's millimeter transfer. Core 3MF supports model units, build transforms and components in one model file. Boolean-union overlapping solids within a role before exporting. Avoid self-intersections and coincident faces.
@@ -27,7 +41,7 @@ Compose binds the server to loopback and limits the worker service to 3 GB. For 
 3. Under **Process**, choose bath, jet or film. Enter the measured electrode, electrolyte and material parameters. The passive-film resistance models the anode interface. The wetting film depth describes the physical extent of liquid.
 4. In **G-code**, open or paste the source program. Choose voxel pitch ≤ minimum gap < target gap. Use several cells through important gaps and the thinnest insulation. Start coarse, then repeat with smaller pitch to check sensitivity.
 5. Click **Update preview**. Inspect the initial gap, model alignment and toolpath. The cube button switches between original and voxel-derived surfaces. Eye buttons hide geometry without changing the simulation. Drag to orbit, shift-drag to pan, scroll to zoom. The path is drawn over the solids for visibility. Preview checks initial clearance only.
-6. Run, then scrub the timeline. The top gap is the smallest swept lower bound so far. The timeline shows the selected segment's bound. Dashed lines are rapids. The chart is indexed by segment, and playback speed is in segments per second. The stock uses sampled Marching Cubes frames while metrics update for every segment. The final frame matches the exported mesh.
+6. Run, then scrub the timeline. The top gap is the smallest swept lower bound so far. The timeline shows the selected segment's bound. Dashed lines are rapids. The chart is indexed by segment, and playback speed is in segments per second. The stock uses sampled Marching Cubes frames while metrics update for every segment. For large surfaces, the browser displays a simplified final frame and labels it. The STL keeps the requested pitch.
 7. Use **Export** for `.nc`, binary `.stl` in mm or `.csv`. The CSV includes source line, endpoint, feed, elapsed time, segment and cumulative clearance bounds, mean current, peak current density, removed volume, active cells, residual and solve count. A failed run leaves diagnostic steps available and withholds exports. Editing inputs invalidates prior results.
 
 ## Program dialect
@@ -45,7 +59,7 @@ If the source contains no power commands, the simulator assumes power on during 
 
 ## Numerical model
 
-- A fixed Cartesian grid covers the stock and the swept tool bounds plus three cells of padding per side. VTK scan conversion samples solid occupancy at cell centers. Fixed and moving insulators exclude electrolyte and electrode faces. The cathode and sleeve translate by whole cells for field assembly. The controller checks continuously translated voxel boxes.
+- In full mode a fixed Cartesian grid covers the stock and the swept tool bounds plus three cells of padding per side. VTK scan conversion samples solid occupancy at cell centers. Fixed and moving insulators exclude electrolyte and electrode faces. The cathode and sleeve translate by whole cells for field assembly. The controller checks continuously translated voxel boxes.
 - Bath fills free cells. Jet uses a vertical cylinder around the tool datum with a surface film out to twice the jet radius. Film alone wets cells within a specified distance of stock. Only six-connected liquid regions touching both electrodes conduct. A powered step with no such path stops the job.
 - A cell-centered finite-volume discretization solves ∇·(κ∇φ) = 0 for uniform conductivity κ. Insulators, dry faces and grid walls have zero normal flux. At each electrode the half-cell electrolyte resistance is in series with an area-specific polarization resistance. The anode includes an additional passive-film resistance. With pitch h in meters, face current density is the electrode-to-liquid potential drop divided by h/(2κ) + R. The anode is at applied voltage and the cathode at zero. Jacobi-preconditioned conjugate gradients must meet residual and current-balance checks. Unchanged discrete configurations reuse the field.
 - Current below the anode threshold carries charge without dissolving metal. Above threshold the normal recession speed in SI units is η M j/(ρ z F), where F is the Faraday constant. The solver sums face contributions into fractional cell volume. Updates remove at most 0.3 cell volumes at the fastest cell before redistribution. A depleted cell's excess transfers to unmasked face neighbors in proportion to remaining material. If capacity is inadequate, the step ends at the first depletion. Partly filled cells still block current and motion until empty.
@@ -55,7 +69,18 @@ If the source contains no power commands, the simulator assumes power on during 
 
 ### Scope and runtime limits
 
-One worker runs at a time. Per job limits include 32 MiB total request size, 500,000 source characters, 1 million input triangles per model, 600,000 grid cells, 10,000 parsed blocks, 5,000 output segments, 3,000 field solves and 30 minutes. Reduce the simulated region, split the program at a known state or increase pitch if the model is too large. Re-importing an STL loses fractional occupancy. The CPU solver targets small local studies. There is no automatic path generation from a target solid or STEP solid export.
+One job runs at a time. The service uses the CPU. These are separate budgets.
+
+| Resource | Limit |
+| --- | --- |
+| Full assembly or moving window, including padding | 2,000,000 cells per solve grid |
+| Whole stock at export in window mode | 64,000,000 cells including padding |
+| Triangles | 1 million per input model, 2 million for the final mesh |
+| Input | 32 MiB per request, 500,000 source characters, 10,000 blocks after arc interpolation |
+| Simulation | 5,000 segments and 3,000 field solves including retries |
+| Job duration | 1,800 seconds by default |
+
+For longer runs, set `ELECTROCAM_TIMEOUT_SECONDS=7200` in the environment used by Docker Compose and recreate the container. This changes the time budget only. A large STL can exceed the upload limit. Re-importing an STL loses fractional occupancy. ElectroCAM postprocesses an existing path and exports a mesh. It does not generate a path from a target solid or export STEP.
 
 ### Development and tests
 
@@ -69,6 +94,6 @@ python -m unittest discover -s tests -v
 python -m uvicorn electrocam.server:app --host 127.0.0.1 --port 8080
 ```
 
-The tests cover the parallel-plate analytical solution, Faraday charge balance, passivation, wetting, masks, CAD imports, arc direction, modal conversion, infeasible paths, feed-controlled plunging and output round trips. GitHub Actions builds the Compose image, runs the numerical tests inside it and submits a job over HTTP.
+The tests cover the parallel-plate analytical solution, Faraday charge balance, passivation, wetting, masks, CAD imports, arc direction, modal conversion, infeasible paths, feed-controlled plunging and output round trips. The window tests check a returning tool, a mask entering the window, a 25-million-voxel part and agreement with a full solve for a contained jet. GitHub Actions builds the Compose image, runs the numerical tests inside it, submits a job over HTTP and checks the controls and STL download in Chrome.
 
 For background see [COMSOL's current distribution equations](https://doc.comsol.com/6.4/doc/com.comsol.help.edecm/edecm_ug_modeling.05.06.html) and [electrochemical machining of a microbore](https://doc.comsol.com/6.4/doc/com.comsol.help.models.edecm.ecm_microbore/ecm_microbore.html). The controller, wetting approximations and defaults here are specific to ElectroCAM.

@@ -72,10 +72,32 @@ function inputs(panel,labels){
 }
 inputs('start',{x:'X',y:'Y',z:'Z'})
 inputs('grid',{pitch:'Voxel pitch',target:'Target gap',minimum:'Minimum gap'})
+inputs('padding',{margin:'Window margin [mm]'})
 inputs('wet',{conductivity:'Conductivity [S/m]',voltage:'Voltage [V]',radius:'Jet radius [mm]',thickness:'Film depth [mm]'})
 inputs('resistance',{anode_r:'Anode [µΩ·m²]',cathode_r:'Cathode [µΩ·m²]',film_r:'Passive film [µΩ·m²]',threshold:'Threshold [A/cm²]'})
 inputs('material',{mass:'Molar mass [g/mol]',density:'Density [g/cm³]',charge:'Valence',efficiency:'Efficiency [0–1]'})
 inputs('motion',{max_feed:'Feed cap [mm/min]',rapid:'Rapid [mm/min]'})
+function region(){
+  const local=$('scope').value==='window'
+  $('padding').hidden=!local
+  $('regionHelp').textContent=local
+    ? 'Only nearby material dissolves. The outer faces block current. Compare larger margins, especially for a bath.'
+    : 'Up to 2 million cells. Use a moving window for larger parts or smaller pitch.'
+}
+$('scope').onchange=region
+function preset(id,options,initial=''){
+  const select=$(id)
+  select.replaceChildren(new Option('Custom',''))
+  for(const label of Object.keys(options))select.add(new Option(label,label))
+  select.value=initial
+  select.onchange=()=>{
+    for(const [key,value] of Object.entries(options[select.value]||{}))fields[key].value=value
+    dirty()
+  }
+  for(const key of Object.keys(Object.values(options)[0])){
+    fields[key].oninput=()=>{select.value=''}
+  }
+}
 function domain(){
   fields.radius.parentElement.hidden=$('domain').value!=='jet'
   fields.thickness.parentElement.hidden=$('domain').value==='bath'
@@ -90,8 +112,9 @@ function tab(id){
 }
 document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>tab(el.dataset.tab))
 function settings(){
-  const obj={domain:$('domain').value,start:[]}
+  const obj={domain:$('domain').value,scope:$('scope').value,start:[]}
   for(const [key,el] of Object.entries(fields)){
+    if(el.closest('[hidden]') && el.closest('[hidden]')!==el.closest('section'))continue
     if(!el.checkValidity()){
       tab(el.closest('section').id);el.reportValidity()
       throw Error('Enter a number for '+el.parentElement.textContent)
@@ -107,6 +130,7 @@ function status(text,color='var(--teal)'){
 function dirty(){
   pause()
   result=null;rows=[];current=0
+  $('cost').hidden=$('scopeStatus').hidden=true
   $('menu').hidden=$('output').hidden=$('message').hidden=true
   $('export').disabled=$('play').disabled=$('slider').disabled=true
   $('slider').value=0;$('slider').max=0
@@ -128,6 +152,9 @@ function reset(){
   models()
   const s=defaults.settings
   for(const k in fields)fields[k].value=s[k]??s.start['xyz'.indexOf(k)]
+  $('scope').value=s.scope;region()
+  preset('metal',defaults.materials,'Iron · Fe(II)')
+  preset('solution',defaults.electrolytes)
   $('domain').value=s.domain;domain();$('code').value=defaults.code
   $('project').textContent='Serpentine pass';tab('assembly');execute('preview')
 }
@@ -143,9 +170,16 @@ function display(index){
   const r=rows[index-1],pos=r?.end||job.start
   const path=rows.length?rows.map(r=>[r.end,r.feed,r.mode]):job.path
   const max=Math.max(.0001,...path.map(p=>p[1]))
-  let mesh=null
-  for(let i=index-1;i>=0&&!mesh;i--)mesh=rows[i].mesh
-  view.frame(pos,mesh,path,max)
+  let keyframe=job
+  for(let i=index-1;i>=0;i--){
+    if(rows[i].mesh){keyframe=rows[i];break}
+  }
+  const final=!!result&&index===rows.length
+  view.frame(pos,keyframe.mesh,path,max,final?null:keyframe.window)
+  $('scopeStatus').hidden=!job.window&&!result?.simplified
+  $('scopeStatus').textContent=final
+    ? (result.simplified?'Simplified display · STL at full pitch':'Full workpiece')
+    : (job.window?'Moving window · Cube toggles local / full view':'Full assembly')
   $('gap').textContent=(r?.minimum??job.gap).toFixed(3)
   $('gap').style.color=(r?.minimum??job.gap)<+fields.minimum.value?'#ff9377':''
   $('amps').textContent=r?r.amps.toFixed(2):'—'
@@ -172,12 +206,18 @@ function accept(data){
   if(data.kind==='error')throw Error(data.message)
   if(data.kind==='preview'){
     job=data;view.load(job);display(0)
+    const count=shape=>shape.reduce((n,x)=>n*x,1).toLocaleString()
+    $('cost').hidden=false
+    $('cost').textContent=count(job.shape)+' solve grid cells'+
+      (job.window?' · '+count(job.export_shape)+' at export':'')
     if(data.gap<+fields.minimum.value){
       throw Error('Initial gap is below the minimum. Check the tool start, pitch and coordinate frames.')
     }
     status('Preview ready')
   }else if(data.kind==='step'){
     rows.push(data);display(rows.length);status('Simulating · '+Math.floor(data.progress*100)+'%')
+  }else if(data.kind==='rebuild'){
+    status('Rebuilding full workpiece…')
   }else if(data.kind==='done'){
     result=data;rows.at(-1).mesh=data.mesh;display(rows.length)
     $('result').value=data.code;$('output').hidden=false;$('export').disabled=false
@@ -207,12 +247,16 @@ async function execute(task){
     const response=await fetch('/api/'+task,{method:'POST',headers:{'X-ElectroCAM':'1'},body:form,signal:controller.signal})
     if(!response.ok)throw Error((await response.json()).detail||response.statusText)
     const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
-    let tail='',received=false
+    let parts=[],received=false
     while(true){
       const {value,done}=await reader.read()
       if(done)break
-      const lines=(tail+value).split('\n');tail=lines.pop()
-      for(const line of lines){accept(JSON.parse(line));received=true}
+      // Assemble each record once, even when the STL spans thousands of reads.
+      const lines=value.split('\n')
+      for(let i=0;i<lines.length-1;i++){
+        parts.push(lines[i]);accept(JSON.parse(parts.join('')));parts=[];received=true
+      }
+      parts.push(lines.at(-1))
     }
     if(!received||(task==='run'&&!result))throw Error('Simulation stream ended early')
   }catch(err){controller.abort();fail(err)}
@@ -245,7 +289,16 @@ function save(content,ext){
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);$('menu').hidden=true
 }
 $('nc').onclick=()=>save(result.code,'nc')
-$('stl').onclick=()=>save(Uint8Array.from(atob(result.stl),s=>s.charCodeAt(0)),'stl')
+$('stl').onclick=()=>{
+  const chunks=[]
+  for(let i=0;i<result.stl.length;i+=1048576){
+    const raw=atob(result.stl.slice(i,i+1048576))
+    const bytes=new Uint8Array(raw.length)
+    for(let j=0;j<raw.length;j++)bytes[j]=raw.charCodeAt(j)
+    chunks.push(bytes)
+  }
+  save(new Blob(chunks),'stl')
+}
 $('csv').onclick=()=>{
   const header='source_line,mode,x_mm,y_mm,z_mm,feed_mm_min,time_s,gap_bound_mm,minimum_mm,current_A,peak_A_cm2,removed_mm3,active_cells,relative_residual,field_solves'
   save([header,...rows.map(r=>[r.line,r.mode,...r.end,r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves].join(','))].join('\n'),'csv')

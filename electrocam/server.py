@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -10,16 +11,19 @@ from fastapi.responses import StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .physics import Settings
+from .presets import ELECTROLYTES, MATERIALS
 from .simulation import DEMO
 
 app = FastAPI(docs_url=None, redoc_url=None)
 slots = asyncio.Semaphore(1)
 LIMIT = 32*1024**2
+TIMEOUT = max(1, int(os.getenv("ELECTROCAM_TIMEOUT_SECONDS", "1800")))
 
 
 @app.get("/api/defaults")
 def defaults():
-    return {"settings": Settings().model_dump(), "code": DEMO}
+    return {"settings": Settings().model_dump(), "code": DEMO,
+            "materials": MATERIALS, "electrolytes": ELECTROLYTES}
 
 
 @app.post("/api/{task}")
@@ -49,7 +53,7 @@ async def process(task: str, request: Request):
                 sys.executable, "-m", "electrocam.worker",
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
             try:
-                async with asyncio.timeout(1800):
+                async with asyncio.timeout(TIMEOUT):
                     worker.stdin.write(payload)
                     await worker.stdin.drain()
                     worker.stdin.close()
@@ -58,7 +62,7 @@ async def process(task: str, request: Request):
                     if await worker.wait():
                         yield b'{"kind":"error","message":"CAD or solver worker stopped unexpectedly."}\n'
             except TimeoutError:
-                yield b'{"kind":"error","message":"Job exceeded 30 minutes."}\n'
+                yield b'{"kind":"error","message":"Job exceeded the configured time limit. Check ELECTROCAM_TIMEOUT_SECONDS."}\n'
             finally:
                 if worker.returncode is None:
                     worker.kill()

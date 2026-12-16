@@ -36,16 +36,27 @@
         <p class="hint">Tool models use local coordinates. Stock and masks use work coordinates.</p>
         <hr>
         <h3>Resolution &amp; gap <small>mm</small></h3>
+        <label>Simulation region<select id="scope">
+          <option value="full">Full assembly</option>
+          <option value="window">Moving tool window</option>
+        </select></label>
         <div class="fields" id="grid"></div>
+        <div class="fields" id="padding" hidden></div>
+        <p class="hint" id="regionHelp"></p>
+        <div id="cost" hidden></div>
       </section>
       <section id="process" hidden>
         <h3>Electrolyte</h3>
+        <label>Conductivity preset at 20 °C<select id="solution"></select></label>
         <label>Wetting model<select id="domain"><option value="bath">Submerged bath</option><option value="jet">Local jet + film</option><option value="film">Surface film</option></select></label>
         <div class="fields" id="wet"></div>
+        <p class="hint">Salt presets set conductivity only. Use a measured value for other concentrations or temperatures.</p>
         <hr><h3>Electrode interfaces</h3>
         <div class="fields" id="resistance"></div>
         <hr><h3>Workpiece material</h3>
+        <label>Workpiece preset<select id="metal"></select></label>
         <div class="fields" id="material"></div>
+        <p class="hint">Presets set mass, density and assumed valence. Calibrate efficiency and interface values for your material and solution.</p>
         <hr><h3>Motion</h3>
         <div class="fields" id="motion"></div>
       </section>
@@ -69,6 +80,7 @@
     <div id="stage">
       <canvas id="floor"></canvas><canvas id="scene"></canvas><canvas id="overlay"></canvas>
       <div class="badge" id="status">Preparing preview</div>
+      <div id="scopeStatus" hidden></div>
       <div id="tools">
         <button id="fit" title="Fit and reset view"><i data-icon="fit"></i></button>
         <button id="plus" title="Zoom in"><i data-icon="plus"></i></button>
@@ -98,6 +110,7 @@
   <h2>Setting up an ECM job</h2>
   <p>Click a model to replace it. Use millimeters and align your workpiece and fixed mask to the same origin. The local cathode origin follows XYZ. A sleeve travels with it. Insulators block current and count toward clearance.</p>
   <p>Use the cube button in the viewport to compare voxel surfaces with the imported solids. Missing features require finer resolution. During playback the workpiece follows the simulated surface.</p>
+  <p>For large parts, select Moving tool window. The cube switches between the local voxel surface and the original assembly with a dashed window outline. The final STL includes the full workpiece. Increase the margin and repeat to check sensitivity to truncated current paths.</p>
   <p>Enter the actual starting XYZ. Set the voxel pitch smaller than your minimum gap and resolve thin features with multiple cells. Check the preview, then run and inspect the full path. Orange or red warnings block export.</p>
   <p>Feed is capped at the programmed value. The minimum shown during a run is a conservative swept bound for the voxel model. The timeline shows the individual segment bound. The preview shows only the initial gap.</p>
   <p>Bath fills free space. Jet wets a vertical cylinder at the tool origin with surface spread up to twice its radius. Film wets only the region within the specified thickness of the stock.</p>

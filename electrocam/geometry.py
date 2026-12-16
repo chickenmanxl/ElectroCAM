@@ -74,7 +74,7 @@ def read_3mf(data):
     return triangles(np.asarray(verts)*scale, faces)
 
 
-def closed(obj, tol=0):
+def closed(obj, tol=0, limit=1_000_000):
     tri = vtk.vtkTriangleFilter()
     tri.SetInputData(obj)
     tri.PassLinesOff()
@@ -86,9 +86,9 @@ def closed(obj, tol=0):
     clean.ConvertPolysToLinesOff()
     clean.Update()
     mesh = clean.GetOutput()
-    if not 4 <= mesh.GetNumberOfPolys() <= 1000000 or not np.isfinite(
+    if not 4 <= mesh.GetNumberOfPolys() <= limit or not np.isfinite(
             vtk_to_numpy(mesh.GetPoints().GetData())).all():
-        raise ValueError("Expected a solid with 4 to 1,000,000 triangles")
+        raise ValueError(f"Expected a solid with 4 to {limit:,} triangles")
     edges = vtk.vtkFeatureEdges()
     edges.SetInputData(mesh)
     edges.FeatureEdgesOff()
@@ -180,8 +180,12 @@ def bounds(mesh):
     return np.array(mesh.GetBounds()).reshape(3, 2).T
 
 
+SOLVE_LIMIT = 2_000_000
+EXPORT_LIMIT = 64_000_000
+
+
 class Grid:
-    def __init__(self, meshes, positions, pitch):
+    def __init__(self, meshes, positions, pitch, *, pad=3, limit=SOLVE_LIMIT):
         self.pitch = pitch
         limits = []
         for key, mesh in meshes.items():
@@ -190,17 +194,23 @@ class Grid:
                 lo = lo + positions.min(axis=0)
                 hi = hi + positions.max(axis=0)
             limits.append([lo, hi])
-        lo = np.floor(np.min(limits, axis=0)[0]/pitch)-3
-        hi = np.ceil(np.max(limits, axis=0)[1]/pitch)+3
+        lo = np.floor(np.min(limits, axis=0)[0]/pitch)-pad
+        hi = np.ceil(np.max(limits, axis=0)[1]/pitch)+pad
         if not np.isfinite([lo, hi]).all() or np.max(np.abs([lo, hi])) > 1e8:
             raise ValueError("Check geometry scale and coordinate offsets")
-        self.origin = (lo+.5)*pitch
+        self.lower = lo.astype(np.int64)
         self.shape = tuple(map(int, hi-lo))
-        if math.prod(self.shape) > 600000:
-            raise ValueError(f"{math.prod(self.shape):,} cells exceed the 600,000 limit. "
-                             "Increase pitch or check datum and travel.")
+        if math.prod(self.shape) > limit:
+            hint = ("Use a coarser pitch or smaller workpiece for full STL export."
+                    if limit == EXPORT_LIMIT else
+                    "Select the moving window, reduce its margin or increase pitch.")
+            raise ValueError(f"{math.prod(self.shape):,} cells exceed the {limit:,} limit. {hint}")
 
-    def voxelize(self, mesh, offset=(0, 0, 0)):
+    @property
+    def origin(self):
+        return (self.lower+.5)*self.pitch
+
+    def voxelize(self, mesh, offset=(0, 0, 0), *, allow_empty=False):
         stencil = vtk.vtkPolyDataToImageStencil()
         stencil.SetInputData(mesh)
         stencil.SetOutputOrigin(*(self.origin-np.array(offset)))
@@ -214,28 +224,31 @@ class Grid:
         image.Update()
         a = vtk_to_numpy(image.GetOutput().GetPointData().GetScalars())
         solid = a.reshape(self.shape, order="F").astype(bool, order="C")
-        if not solid.any():
+        if not allow_empty and not solid.any():
             raise ValueError("Empty voxelization. Reduce pitch or check closed geometry.")
         return solid
 
-    def surface(self, fill):
+    def surface(self, fill, *, allow_empty=False):
         image = vtk.vtkImageData()
         image.SetDimensions(*self.shape)
         image.SetOrigin(*self.origin)
         image.SetSpacing(*([self.pitch]*3))
-        image.GetPointData().SetScalars(numpy_to_vtk(fill.astype('f').ravel(order='F'), deep=True))
+        values = np.asarray(fill, dtype=np.float32, order="F")
+        image.GetPointData().SetScalars(numpy_to_vtk(values.ravel(order="F")))
         mc = vtk.vtkMarchingCubes()
         mc.SetInputData(image)
         mc.SetValue(0, .5)
         mc.Update()
         obj = mc.GetOutput()
-        if not obj.GetNumberOfPolys():
+        if not allow_empty and not obj.GetNumberOfPolys():
             raise ValueError("Workpiece depleted below mesh isovalue")
         return obj
 
 
 def packed(mesh, offset=(0, 0, 0)):
     """Little-endian positions and triangle indices for WebGL."""
+    if not mesh.GetNumberOfPolys():
+        return ["", ""]
     normals = vtk.vtkPolyDataNormals()
     normals.SetInputData(mesh)
     normals.SetFeatureAngle(38)

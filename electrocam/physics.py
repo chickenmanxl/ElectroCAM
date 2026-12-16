@@ -15,6 +15,8 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     start: tuple[float, float, float] = (-3.5, -1.5, 1.2)
     pitch: float = Field(.25, ge=.001, le=50)
+    scope: Literal["full", "window"] = "full"
+    margin: float = Field(1.5, gt=0, le=1000)
     target: float = Field(.8, gt=0)
     minimum: float = Field(.35, gt=0)
     max_feed: float = Field(24, ge=.0001, le=100000)
@@ -37,6 +39,8 @@ class Settings(BaseModel):
     def check_gap(self):
         if self.minimum < self.pitch or self.target <= self.minimum:
             raise ValueError("Use pitch ≤ minimum gap < target gap")
+        if self.scope == "window" and self.margin < self.target:
+            raise ValueError("Window margin must be at least the target gap")
         return self
 
     @property
@@ -58,6 +62,8 @@ def electrolyte(grid, stock, tool, blocked, pos, cfg):
     free = ~(stock | tool | blocked)
     if cfg.domain == "bath":
         return free
+    if not stock.any():
+        return np.zeros_like(stock)
     p = grid.pitch
     film = ndimage.distance_transform_edt(~stock)*p <= cfg.thickness
     if cfg.domain == "film":

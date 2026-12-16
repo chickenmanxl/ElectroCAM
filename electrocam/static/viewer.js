@@ -127,7 +127,7 @@ export function viewer(){
   const floor=$('floor'), canvas=$('scene'), overlay=$('overlay')
   const fg=overlay.getContext('2d'),bg=floor.getContext('2d'), render=renderer(canvas)
   const zero=[0,0,0], hidden=new Set()
-  let yaw,tilt,zoom,dx,dy,job,pos,stock,path,maxFeed,center,size,queued=false
+  let yaw,tilt,zoom,dx,dy,job,pos,stock,path,maxFeed,worldCenter,worldSize,box,queued=false
   function fit(){
     yaw=.55; tilt=.62; zoom=1; dx=0; dy=0
     update()
@@ -146,6 +146,10 @@ export function viewer(){
       }
     }
     for(const ctx of [fg,bg]){ctx.setTransform(d,0,0,d,0,0);ctx.clearRect(0,0,w,h)}
+    const voxels=$('voxelToggle').classList.contains('active')
+    const focus=box&&voxels
+    const size=focus?sub(box[1],box[0]):worldSize
+    const center=focus?add(box[0],box[1]).map(x=>x/2):worldCenter
     const right=[Math.cos(yaw),Math.sin(yaw),0]
     const view=[Math.sin(yaw)*Math.cos(tilt),-Math.cos(yaw)*Math.cos(tilt),Math.sin(tilt)]
     const up=cross(view,right)
@@ -157,7 +161,7 @@ export function viewer(){
     }
     const cam={right,up,view,center,scale:[2*s/w,2*s/h,.7/Math.hypot(...size)],pan:[2*dx/w,-2*dy/h],
                project:p=>project(p).map(x=>x*d)}
-    const z=job.bounds.stock[0][2]
+    const z=focus?box[0][2]:job.bounds.stock[0][2]
     if($('gridToggle').classList.contains('active')){
       const step=10**Math.round(Math.log10(40/s))
       const range=Math.min(180,Math.ceil(Math.hypot(w+Math.abs(dx),h+Math.abs(dy))/s/step)*2)
@@ -175,14 +179,26 @@ export function viewer(){
     const [lo,hi]=job.bounds.stock
     bg.beginPath()
     for(const [x,y] of [[lo[0],lo[1]],[hi[0],lo[1]],[hi[0],hi[1]],[lo[0],hi[1]]])bg.lineTo(...project([x,y,z]))
-    bg.closePath();bg.shadowBlur=25*d;bg.shadowOffsetY=10*d;bg.shadowColor='#000b';bg.fillStyle='#0a1016';if(!hidden.has('stock'))bg.fill()
+    bg.closePath();bg.shadowBlur=25*d;bg.shadowOffsetY=10*d;bg.shadowColor='#000b';bg.fillStyle='#0a1016';if(!focus&&!hidden.has('stock'))bg.fill()
     bg.shadowColor='transparent'
     const parts=[]
-    for(const [role,data] of Object.entries($('voxelToggle').classList.contains('active') ? job.voxels : job.meshes)){
-      if(!hidden.has(role))parts.push({mesh:unpack(role==='stock'&&stock?stock:data),role,
+    for(const [role,data] of Object.entries(voxels&&(!job.window||box) ? job.voxels : job.meshes)){
+      if(!hidden.has(role))parts.push({mesh:unpack(role==='stock'&&stock&&(!box||focus)?stock:data),role,
                                      offset:['tool','sleeve'].includes(role)?pos:zero})
     }
     render(parts,cam)
+    if(box&&!focus){
+      fg.strokeStyle='#68edd5';fg.lineWidth=1.5;fg.setLineDash([4,3])
+      fg.beginPath()
+      for(let i=0;i<8;i++){
+        const corner=[0,1,2].map(k=>box[(i>>k)&1][k])
+        for(let k=0;k<3;k++)if(!(i&(1<<k))){
+          const end=corner.slice();end[k]=box[1][k]
+          fg.moveTo(...project(corner));fg.lineTo(...project(end))
+        }
+      }
+      fg.stroke();fg.setLineDash([])
+    }
     if($('pathToggle').classList.contains('active')){
       fg.lineCap='round'
       for(const outline of [true,false]){
@@ -207,6 +223,9 @@ export function viewer(){
     }
   }
   function load(data){
+    box=data.window
+    $('voxelToggle').classList.toggle('active',!!box)
+    $('voxelToggle').setAttribute('aria-pressed',!!box)
     job=data; pos=data.start; stock=null; path=data.path
     maxFeed=Math.max(.0001,...path.map(p=>p[1]))
     const limits=[[],[],[]]
@@ -216,8 +235,8 @@ export function viewer(){
         for(const point of bounds)point.forEach((n,i)=>limits[i].push(n+delta[i]))
       }
     }
-    size=limits.map(a=>Math.max(...a)-Math.min(...a))
-    center=limits.map(a=>(Math.max(...a)+Math.min(...a))/2)
+    worldSize=limits.map(a=>Math.max(...a)-Math.min(...a))
+    worldCenter=limits.map(a=>(Math.max(...a)+Math.min(...a))/2)
     fit()
   }
   overlay.onpointerdown=e=>{overlay.setPointerCapture(e.pointerId)}
@@ -241,5 +260,5 @@ export function viewer(){
   }
   new ResizeObserver(update).observe(overlay)
   return {load,show(role,visible){if(visible)hidden.delete(role);else hidden.add(role);update()},
-          frame(point,surface,segments,high){pos=point;stock=surface;path=segments;maxFeed=high;update()}}
+          frame(point,surface,segments,high,bounds){box=bounds;pos=point;stock=surface;path=segments;maxFeed=high;update()}}
 }
