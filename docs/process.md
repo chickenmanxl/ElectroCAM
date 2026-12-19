@@ -54,7 +54,7 @@ To assess truncation error, hold pitch fixed and increase the margin until the c
 | Molar mass [g/mol], density [g/cm³], valence | Metal volume removed per unit charge. Valence is an assumed electron count per dissolved atom. |
 | Target and minimum gap [mm] | Target drives feed feedback. A swept lower bound below the minimum blocks export. Pitch must be no larger than the minimum, and the minimum must be below the target. |
 | Feed cap [mm/min] | Upper limit for G1 output. The controller also respects the programmed feed. |
-| Rapid [mm/min] | Time estimate for G0. It does not override controller rapid settings. |
+| Rapid [mm/min] | Time estimate for G0. Generic NC retains G0. Klipper output uses this rate as an explicit G1 feed. |
 
 ## Material and electrolyte references
 

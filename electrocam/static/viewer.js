@@ -203,10 +203,10 @@ export function viewer(){
       fg.lineCap='round'
       for(const outline of [true,false]){
         let a=project(job.start)
-        for(const [p,feed,mode] of path){
+        for(const [p,feed,mode,powered] of path){
           const b=project(p)
-          fg.setLineDash(mode==='G0'?[5,5]:[])
-          fg.strokeStyle=outline?'#121d2988':mode==='G0'?'#eff5ff':feedColor(feed/maxFeed)
+          fg.setLineDash(mode==='G0'?[5,5]:powered===false?[2,4]:[])
+          fg.strokeStyle=outline?'#121d2988':mode==='G0'?'#eff5ff':powered===false?'#a6b6c6':feedColor(feed/maxFeed)
           fg.lineWidth=outline?6:3.5
           fg.beginPath();fg.moveTo(...a);fg.lineTo(...b);fg.stroke()
           a=b

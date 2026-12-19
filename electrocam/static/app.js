@@ -1,3 +1,4 @@
+import {readImportOptions,showReport,setDialect,setupPost} from './workflow.js'
 import {viewer,feedColor} from './viewer.js'
 const $=id=>document.getElementById(id)
 const icons={
@@ -112,7 +113,7 @@ function tab(id){
 }
 document.querySelectorAll('[data-tab]').forEach(el=>el.onclick=()=>tab(el.dataset.tab))
 function settings(){
-  const obj={domain:$('domain').value,scope:$('scope').value,start:[]}
+  const obj={...readImportOptions(),domain:$('domain').value,scope:$('scope').value,start:[]}
   for(const [key,el] of Object.entries(fields)){
     if(el.closest('[hidden]') && el.closest('[hidden]')!==el.closest('section'))continue
     if(!el.checkValidity()){
@@ -129,7 +130,8 @@ function status(text,color='var(--teal)'){
 }
 function dirty(){
   pause()
-  result=null;rows=[];current=0
+  result=null;rows=[];current=0;job=null
+  $('report').hidden=true
   $('cost').hidden=$('scopeStatus').hidden=true
   $('menu').hidden=$('output').hidden=$('message').hidden=true
   $('export').disabled=$('play').disabled=$('slider').disabled=true
@@ -140,16 +142,43 @@ function dirty(){
   for(const k of ['gap','amps','time','volume','values','coords','stats'])$(k).textContent='—'
   $('chart').width=$('chart').width
 }
-document.querySelector('.panels').addEventListener('input',dirty)
+document.querySelector('.panels').addEventListener('input',()=>{
+  $('switching').value='dry'
+  dirty()
+})
+$('dialect').onchange=setDialect
+function resetSource(dialect){
+  $('dialect').value=dialect;setDialect()
+  $('powerZ').value=$('retractZ').value=''
+  $('powerDwell').checked=false;$('dwellUnit').value='s'
+  $('switching').value='dry'
+}
+$('millExample').onclick=async()=>{
+  if(!confirm('Replace the current program with the milling example? The assembly and process settings will stay as they are.'))return
+  try{
+    const response=await fetch('/milling-example.nc')
+    if(!response.ok)throw Error('Could not load sample program')
+    const example=await response.text()
+    if(controller)return
+    resetSource('mill');$('code').value=example;dirty()
+    $('project').textContent='Milling example'
+  }catch(error){fail(error)}
+}
 $('openCode').onclick=()=>$('codeFile').click()
 $('codeFile').onchange=async e=>{
   const file=e.target.files[0]
   if(!file)return
-  $('code').value=await file.text();dirty();$('project').textContent=file.name;e.target.value=''
+  const program=await file.text()
+  if(controller)return
+  $('switching').value='dry'
+  $('retractZ').value=''
+  $('powerDwell').checked=false
+  $('code').value=program;dirty();$('project').textContent=file.name;e.target.value=''
 }
 function reset(){
   for(const k in files)delete files[k]
   models()
+  resetSource("mill")
   const s=defaults.settings
   for(const k in fields)fields[k].value=s[k]??s.start['xyz'.indexOf(k)]
   $('scope').value=s.scope;region()
@@ -168,7 +197,7 @@ function clock(sec){
 function display(index){
   current=index
   const r=rows[index-1],pos=r?.end||job.start
-  const path=rows.length?rows.map(r=>[r.end,r.feed,r.mode]):job.path
+  const path=rows.length?rows.map(r=>[r.end,r.feed,r.mode,r.powered]):job.path
   const max=Math.max(.0001,...path.map(p=>p[1]))
   let keyframe=job
   for(let i=index-1;i>=0;i--){
@@ -188,7 +217,7 @@ function display(index){
   $('coords').textContent=pos.map((x,i)=>'XYZ'[i]+' '+x.toFixed(3)).join('  ')+' mm'
   $('slider').max=rows.length;$('slider').value=index
   $('frameLabel').textContent=rows.length?`Segment ${index} / ${rows.length}`:'Toolpath preview'
-  $('values').textContent=r?`L${r.line} · ${r.mode} · ${r.feed.toFixed(3)} mm/min · ${r.gap.toFixed(3)} mm`:
+  $('values').textContent=r?`L${r.line} · ${r.powered?'ON':'OFF'} · ${r.mode==='G4'?'Dwell':(r.mode==='G0'?job.rapid:r.feed).toFixed(3)+' mm/min'} · ${r.gap.toFixed(3)} mm`:
     rows.length?'Start':path.length+' motion blocks'
   $('stats').textContent=job.shape.join(' × ')+' cells'
   $('legendTitle').textContent=rows.length?'Simulated feed':'Programmed feed'
@@ -205,7 +234,7 @@ function display(index){
 function accept(data){
   if(data.kind==='error')throw Error(data.message)
   if(data.kind==='preview'){
-    job=data;view.load(job);display(0)
+    job=data;view.load(job);display(0);showReport(job)
     const count=shape=>shape.reduce((n,x)=>n*x,1).toLocaleString()
     $('cost').hidden=false
     $('cost').textContent=count(job.shape)+' solve grid cells'+
@@ -228,6 +257,17 @@ function fail(err){
   const cancelled=err.name==='AbortError'
   status(cancelled?'Cancelled':'Check job',cancelled?'#ffc56f':'#ff9377')
   $('message').hidden=false
+  const match=err.message.match(/^Line (\d+):/)
+  if(match&&!cancelled){
+    tab('program')
+    const source=$('code'),lines=source.value.split('\n'),i=+match[1]-1
+    const offset=lines.slice(0,i).reduce((a,b)=>a+b.length+1,0)
+    requestAnimationFrame(()=>{
+      source.focus()
+      source.setSelectionRange(offset,offset+(lines[i]?.length||0))
+      source.scrollTop=Math.max(0,(i-3)*parseFloat(getComputedStyle(source).lineHeight))
+    })
+  }
   $('message').textContent=cancelled?'Simulation cancelled. Export is disabled.':err.message
 }
 async function execute(task){
@@ -283,9 +323,9 @@ $('slider').oninput=e=>{pause();display(+e.target.value)}
 $('speed').onclick=()=>{speed=speed===4 ? .5 : speed*2;$('speed').textContent=speed+'×';if(timer){pause();play()}}
 $('export').onclick=()=>$('menu').hidden=!$('menu').hidden
 document.addEventListener('click',e=>{if(!e.target.closest('.dropdown'))$('menu').hidden=true})
-function save(content,ext){
+function save(content,ext,name='ElectroCAM'){
   const a=document.createElement('a')
-  a.href=URL.createObjectURL(new Blob([content]));a.download='ElectroCAM.'+ext
+  a.href=URL.createObjectURL(new Blob([content]));a.download=name+'.'+ext
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000);$('menu').hidden=true
 }
 $('nc').onclick=()=>save(result.code,'nc')
@@ -300,7 +340,8 @@ $('stl').onclick=()=>{
   save(new Blob(chunks),'stl')
 }
 $('csv').onclick=()=>{
-  const header='source_line,mode,x_mm,y_mm,z_mm,feed_mm_min,time_s,gap_bound_mm,minimum_mm,current_A,peak_A_cm2,removed_mm3,active_cells,relative_residual,field_solves'
-  save([header,...rows.map(r=>[r.line,r.mode,...r.end,r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves].join(','))].join('\n'),'csv')
+  const header='source_line,mode,ecm_powered,x_mm,y_mm,z_mm,feed_mm_min,time_s,gap_bound_mm,minimum_mm,current_A,peak_A_cm2,removed_mm3,active_cells,relative_residual,field_solves'
+  save([header,...rows.map(r=>[r.line,r.mode,Number(r.powered),...r.end,r.mode==='G0'?job.rapid:r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves].join(','))].join('\n'),'csv')
 }
+setupPost(()=>({job,rows,result}),save)
 try{defaults=await (await fetch('/api/defaults')).json();reset()}catch(err){fail(err)}

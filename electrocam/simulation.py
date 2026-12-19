@@ -30,7 +30,9 @@ def shell(a):
 class Assembly:
     def __init__(self, cfg, code, uploads):
         self.cfg = cfg
-        self.moves = parse(code, cfg.start, cfg.pitch)
+        self.report = {}
+        self.moves = parse(code, cfg.start, cfg.pitch,
+                           milling=cfg if cfg.dialect == "mill" else None, report=self.report)
         self.meshes = {}
         for role in ("stock", "tool", "mask", "sleeve"):
             try:
@@ -41,6 +43,7 @@ class Assembly:
             except Exception as err:
                 raise ValueError(f"Cannot import {role}. {err}") from err
         path = np.array([cfg.start] + [m.end for m in self.moves])
+        self.report["bounds"] = [path.min(axis=0).tolist(), path.max(axis=0).tolist()]
         self.anchor = np.rint(path[0]/cfg.pitch).astype(int)
         self.window = None
         if cfg.scope == "window":
@@ -142,13 +145,13 @@ class Assembly:
             material = np.zeros(self.grid.shape, bool)
             material[tuple(points.T)] = True
             voxels[role] = geo.packed(self.grid.surface(material), self.anchor*self.cfg.pitch)
-        return dict(kind="preview", voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
+        return dict(kind="preview", program=self.report, rapid=self.cfg.rapid, voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
                     gap=self.worst, volume=None if self.window else self.initial*self.cfg.pitch**3,
                     window=self.window_info(),
                     export_shape=self.window.export_grid.shape if self.window else self.grid.shape,
                     meshes={k: geo.packed(m) for k, m in self.meshes.items()},
                     bounds={k: geo.bounds(m).tolist() for k, m in self.meshes.items()},
-                    path=[[m.end.tolist(), m.feed, m.mode] for m in self.moves if m.mode != "cmd"])
+                    path=[[m.end.tolist(), m.feed, m.mode, m.powered] for m in self.moves if m.mode != "cmd"])
 
     def window_info(self):
         if not self.window:
@@ -251,6 +254,12 @@ class Assembly:
         out = ["(ElectroCAM - simulation only - independently verify before use)",
                "(Start XYZ mm " + " ".join(f"{x:.8f}" for x in self.cfg.start) + ")",
                "G21 G90 G17 G94"]
+        # The normalized NC file must reproduce milling power transitions
+        # even when an input spindle stayed on across a rapid.
+        milling = self.cfg.dialect == "mill"
+        enabled = False
+        if milling:
+            out.append("M5")
         yield self.preview()
         count, next_frame = 0, 0.
         for m in self.moves:
@@ -270,6 +279,9 @@ class Assembly:
                     amps, peak, residual, cells = data
                 except ValueError as error:
                     raise ValueError(f"Line {m.line}: {error}") from error
+                if milling and m.powered != enabled:
+                    enabled = m.powered
+                    out.append("M3" if enabled else "M5")
                 xyz = " ".join(f"{k}{v:.9f}" for k, v in zip("XYZ", end))
                 block = f"{m.mode} {xyz}"
                 if m.mode == "G1":
@@ -278,7 +290,7 @@ class Assembly:
                     block = f"G4 P{seconds:.9f}"
                 out.append(block)
                 row = dict(kind="step", line=m.line, mode=m.mode, end=end.tolist(), feed=feed,
-                           elapsed=self.elapsed, gap=bound, minimum=self.worst, amps=amps,
+                           seconds=seconds, powered=m.powered, elapsed=self.elapsed, gap=bound, minimum=self.worst, amps=amps,
                            peak=peak, residual=residual, active=cells, solves=self.solves,
                            removed=self.removed_volume(),
                            progress=self.distance/self.total if self.total else 1.)
@@ -296,6 +308,10 @@ class Assembly:
             self.initial = self.fill.sum()
         else:
             surface = self.grid.surface(self.fill)
+        if milling:
+            if enabled:
+                out.append("M5")
+            out.append("M30")
         mesh = geo.closed(surface, limit=2_000_000)
         preview = display_mesh(mesh)
         yield dict(kind="done", code="\n".join(out)+"\n", mesh=geo.packed(preview),

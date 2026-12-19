@@ -14,6 +14,11 @@ FARADAY = 96485.33212
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     start: tuple[float, float, float] = (-3.5, -1.5, 1.2)
+    dialect: Literal["native", "mill"] = "native"
+    power_z: float | None = None
+    retract_z: float | None = None
+    dwell_ms: bool = False
+    power_dwell: bool = False
     pitch: float = Field(.25, ge=.001, le=50)
     scope: Literal["full", "window"] = "full"
     margin: float = Field(1.5, gt=0, le=1000)

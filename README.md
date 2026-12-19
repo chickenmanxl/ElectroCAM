@@ -20,6 +20,14 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080) in a current desktop browser
 
 Compose binds the server to loopback and limits the worker service to 3 GB. For a remote Ubuntu host, forward port 8080 with `ssh -L 8080:127.0.0.1:8080 user@host`. Keep the app on a trusted machine. It has no authentication and uses native CAD parsers. Only open trusted files. The app processes jobs locally with temporary files and holds results in the browser. Reloading clears the job.
 
+## Fusion and other milling CAM programs → Klipper
+
+1. Post one three-axis setup and tool. For Fusion, choose **Grbl** and **Safe Retracts → Clearance Height**, with compensation calculated in CAM.
+2. Open **G-code → Milling CAM · Fusion / Grbl**. Load the posted file or try the [sample program](electrocam/static/milling-example.nc). Enter the actual initial tool position in Assembly. Review spindle intent, unpowered rapids, optional work-Z power ceiling and any dwell settings.
+3. Preview and simulate. Open **Export → Klipper · .gcode**, map the work origin and check XYZ bounds. Start with **Motion only** and physically isolate ECM power. Optional Klipper macros or a named digital output handle switching once configured and verified.
+
+The [milling-to-Klipper guide](docs/klipper.md) covers the input dialect, safe-retract replacements, power timing, start position, travel checks and output examples. The Klipper file is built from the simulated segments. A separate Generic NC download retains the original milling-style output format.
+
 ## Larger parts and finer resolution
 
 In **Assembly → Simulation region**, choose **Moving tool window** for a local cut on large stock. Enter the voxel pitch and the margin around the tool. **Update preview** reports separate cell counts for the solve and the final STL. Use the viewport cube to switch between a close-up of the voxel window and the original assembly with the window outlined.
@@ -41,15 +49,17 @@ See the **[process and resolution guide](docs/process.md)** for a worked example
 3. Under **Process**, choose bath, jet or film. Enter the measured electrode, electrolyte and material parameters. The passive-film resistance models the anode interface. The wetting film depth describes the physical extent of liquid.
 4. In **G-code**, open or paste the source program. Choose voxel pitch ≤ minimum gap < target gap. Use several cells through important gaps and the thinnest insulation. Start coarse, then repeat with smaller pitch to check sensitivity.
 5. Click **Update preview**. Inspect the initial gap, model alignment and toolpath. The cube button switches between original and voxel-derived surfaces. Eye buttons hide geometry without changing the simulation. Drag to orbit, shift-drag to pan, scroll to zoom. The path is drawn over the solids for visibility. Preview checks initial clearance only.
-6. Run, then scrub the timeline. The top gap is the smallest swept lower bound so far. The timeline shows the selected segment's bound. Dashed lines are rapids. The chart is indexed by segment, and playback speed is in segments per second. The stock uses sampled Marching Cubes frames while metrics update for every segment. For large surfaces, the browser displays a simplified final frame and labels it. The STL keeps the requested pitch.
-7. Use **Export** for `.nc`, binary `.stl` in mm or `.csv`. The CSV includes source line, endpoint, feed, elapsed time, segment and cumulative clearance bounds, mean current, peak current density, removed volume, active cells, residual and solve count. A failed run leaves diagnostic steps available and withholds exports. Editing inputs invalidates prior results.
+6. Run, then scrub the timeline. The top gap is the smallest swept lower bound so far. The timeline shows the selected segment's bound. White dashed lines are rapids. Gray dotted lines are unpowered feeds. The chart is indexed by segment, and playback speed is in segments per second. The stock uses sampled Marching Cubes frames while metrics update for every segment. For large surfaces, the browser displays a simplified final frame and labels it. The STL keeps the requested pitch.
+7. Use **Export** for Klipper `.gcode`, generic `.nc`, binary `.stl` in mm or `.csv`. The CSV includes source line, endpoint, feed, elapsed time, segment and cumulative clearance bounds, mean current, peak current density, removed volume, active cells, residual and solve count. A failed run leaves diagnostic steps available and withholds exports. Editing inputs invalidates prior results.
 
-## Program dialect
+## Strict ECM program dialect
+
+These rules apply to **Strict ECM program**, the original API default. The browser defaults to the [milling importer](docs/klipper.md), which accepts additional words and manages power across rapids.
 
 | Input | Interpretation |
 | --- | --- |
 | G20, G21, G90, G91, G94 | Inch or mm, absolute or incremental XYZ, feed per minute. Defaults are mm and absolute. |
-| G0 | Unpowered linear travel. The rapid setting estimates time only. Controllers that use dogleg rapids can follow a different path. |
+| G0 | Unpowered linear travel. The rapid setting estimates time for generic NC and becomes an explicit travel feed in Klipper output. Controllers that use dogleg rapids can follow a different path. |
 | G1, G2, G3 | Feed moves require a positive modal F. XY arcs use incremental I/J or signed R, with optional helical Z. G17 and G91.1 are supported. |
 | G4 P | Dwell in seconds, up to 3600 per block. |
 | M3, M4, M5 | Explicit power on, on and off. Place commands on separate lines. Explicit mode starts off. Turn power off before rapids. Optional S on M3/M4 is preserved and has no effect on simulated voltage. |
@@ -91,6 +101,7 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
+node --test tests/klipper.test.mjs  # Klipper post tests with Node 20+
 python -m uvicorn electrocam.server:app --host 127.0.0.1 --port 8080
 ```
 

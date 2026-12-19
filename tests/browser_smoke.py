@@ -35,4 +35,34 @@ with sync_playwright() as p:
         page.click("#stl")
     assert event.value.path().stat().st_size > 84
     assert not errors, errors
+    # Import a posted milling file. Test the actual saved Klipper files without
+    # sending any command to hardware.
+    page.set_input_files("#codeFile", {
+        "name":"short.nc", "mimeType":"text/plain",
+        "buffer":b"%\nT1 M6\nG90 G21 G54\nS1000 M3\nG0 Z1.3\nG1 Z1.1 F10\nG4 P.1\nG0 Z1.3\nM5\nM30\n%"
+    })
+    page.wait_for_function("document.querySelector('#code').value.includes('T1 M6')")
+    page.click("#run")
+    page.get_by_text("Simulation complete", exact=True).wait_for(timeout=90000)
+    assert "G54" in page.locator("#report").inner_text()
+    page.click("#export")
+    page.click("#openPost")
+    page.locator("#offset input").first.fill("10")
+    assert "Start   X6.5" in page.locator("#postSummary").inner_text()
+    page.check("#checkLimits")
+    assert page.locator("#downloadPost").is_disabled()
+    page.uncheck("#checkLimits")
+    with page.expect_download() as dry:
+        page.click("#downloadPost")
+    assert dry.value.suggested_filename.endswith("motion-only.gcode")
+    text = dry.value.path().read_text()
+    assert "G4 P100" in text and "G1 X6.5" in text and " F300" in text
+    assert all(line.startswith((";", "G1 ", "G4 ", "M400", "G90")) for line in text.splitlines())
+    page.select_option("#switching", "macros")
+    with page.expect_download() as active:
+        page.click("#downloadPost")
+    text = active.value.path().read_text()
+    assert "M400\nECM_ON\nG90\nG1" in text and "M400\nECM_OFF\nG90\nG4 P100" in text
+    page.click("#closePost")
+    assert not errors, errors
     browser.close()

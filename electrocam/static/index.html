@@ -15,7 +15,7 @@
     <div class="dropdown">
       <button id="export" disabled><i data-icon="download"></i>Export<i data-icon="chevron"></i></button>
       <div id="menu" hidden>
-        <button id="nc">Optimized G-code</button><button id="stl">Final mesh · STL</button><button id="csv">Segment data · CSV</button>
+        <button id="openPost">Klipper · .gcode</button><button id="nc">Generic NC · .nc</button><button id="stl">Final mesh · STL</button><button id="csv">Segment data · CSV</button>
       </div>
     </div>
     <button class="primary" id="run"><i data-icon="play"></i>Run simulation</button>
@@ -61,11 +61,31 @@
         <div class="fields" id="motion"></div>
       </section>
       <section id="program" hidden>
-        <h3>Source program <button id="openCode"><i data-icon="upload"></i>Open</button></h3>
-        <input type="file" hidden id="codeFile" accept=".nc,.gcode,.tap,.ngc,.txt,.cnc">
+        <h3>CAM input <button id="openCode"><i data-icon="upload"></i>Open file</button></h3>
+        <label>Source format<select id="dialect">
+          <option value="mill">Milling CAM · Fusion / Grbl</option>
+          <option value="native">Strict ECM program</option>
+        </select></label>
+        <input type="file" hidden id="codeFile" accept=".nc,.gcode,.tap,.ngc,.txt,.cnc,.mpf,.min,.ncc,.gc">
+        <div id="millOptions">
+          <p class="hint">Post one tool in one work frame. Choose Clearance Height for Fusion retracts. Rapids always switch ECM off.</p>
+          <details id="extras">
+            <summary>Power, retracts and dwell</summary>
+            <label>Power at or below work Z [mm]<input id="powerZ" type="number" step="any" placeholder="No height limit"></label>
+            <p class="hint">Splits ramps at this height. M5 and S0 still disable power. Check linking moves below this plane.</p>
+            <label>Replacement retract Z [mm]<input id="retractZ" type="number" step="any" placeholder="Reject G28 and G53"></label>
+            <p class="hint">Only replaces G28 G91 Z0 and absolute G53 G0 Z moves. Enter a verified clearance in work coordinates.</p>
+            <label>Source G4 P units<select id="dwellUnit"><option value="s">Seconds · Grbl</option><option value="ms">Milliseconds</option></select></label>
+            <label class="check"><input type="checkbox" id="powerDwell">Allow powered dwells</label>
+          </details>
+        </div>
+        <p id="strictHelp" class="hint" hidden>XY arcs and G4 P in seconds. Turn power off with M5 before G0 when using explicit power commands.</p>
         <textarea id="code" spellcheck="false" aria-label="Source G-code"></textarea>
-        <p class="hint">G0, G1, XY arcs and G4 P in seconds. M3/M4 turn power on and M5 turns it off. Without power commands, all feed moves and dwells are powered.</p>
-        <div id="output" hidden><hr><h3>Optimized program</h3><textarea id="result" aria-label="Optimized G-code" readonly></textarea></div>
+        <button id="millExample">Load milling sample</button>
+        <div id="report" hidden></div>
+        <button id="postSetup">Klipper setup and preview</button>
+        <p class="hint">Klipper export defaults to motion only. For a powered job, select configured macros or a digital output in the export dialog.</p>
+        <details id="output" hidden><summary>Generic NC preview · not for Klipper</summary><textarea id="result" aria-label="Optimized G-code" readonly></textarea></details>
       </section>
     </div>
     <div class="foot"><div class="notice">Simulation only · Verify before machining</div><button id="preview"><i data-icon="cube"></i>Update preview</button></div>
@@ -106,12 +126,38 @@
     </div>
   </article>
 </main>
+<dialog id="post">
+  <div class="postHead"><h2>Klipper export</h2><button type="button" id="closePost">Close</button></div>
+  <p class="hint">Map the CAM origin to Klipper G-code coordinates. Offsets translate the entire path, including the required start. The file does not home or move to the start.</p>
+  <h3>Klipper coordinates of work zero [mm]</h3>
+  <div class="fields triple" id="offset"></div>
+  <label class="check"><input id="checkLimits" type="checkbox">Check XYZ travel limits [mm]</label>
+  <div id="limits" hidden>
+    <div class="fields triple" id="lower"></div>
+    <div class="fields triple" id="upper"></div>
+  </div>
+  <label>ECM power output<select id="switching">
+    <option value="dry">Motion only · no power commands</option>
+    <option value="macros">Klipper macros</option>
+    <option value="pin">Digital output · SET_PIN</option>
+  </select></label>
+  <div id="macros" class="fields" hidden>
+    <label>On macro<input type="text" id="onMacro" value="ECM_ON"></label>
+    <label>Off macro<input type="text" id="offMacro" value="ECM_OFF"></label>
+  </div>
+  <label id="pinConfig" hidden>Configured output_pin name<input id="pin" type="text" placeholder="ecm_enable"></label>
+  <p class="hint" id="postWarning"></p>
+  <div id="postSummary" aria-live="polite"></div>
+  <textarea id="klipperPreview" spellcheck="false" aria-label="Klipper G-code" readonly hidden></textarea>
+  <button class="primary" id="downloadPost" disabled>Download .gcode</button>
+</dialog>
 <dialog id="guide">
   <h2>Setting up an ECM job</h2>
   <p>Click a model to replace it. Use millimeters and align your workpiece and fixed mask to the same origin. The local cathode origin follows XYZ. A sleeve travels with it. Insulators block current and count toward clearance.</p>
   <p>Use the cube button in the viewport to compare voxel surfaces with the imported solids. Missing features require finer resolution. During playback the workpiece follows the simulated surface.</p>
   <p>For large parts, select Moving tool window. The cube switches between the local voxel surface and the original assembly with a dashed window outline. The final STL includes the full workpiece. Increase the margin and repeat to check sensitivity to truncated current paths.</p>
   <p>Enter the actual starting XYZ. Set the voxel pitch smaller than your minimum gap and resolve thin features with multiple cells. Check the preview, then run and inspect the full path. Orange or red warnings block export.</p>
+  <p>For Fusion, use a three-axis Grbl post with Clearance Height retracts. Open the file under G-code, verify the import summary and choose Export → Klipper after the simulation. Use motion only with power physically isolated for initial checks.</p>
   <p>Feed is capped at the programmed value. The minimum shown during a run is a conservative swept bound for the voxel model. The timeline shows the individual segment bound. The preview shows only the initial gap.</p>
   <p>Bath fills free space. Jet wets a vertical cylinder at the tool origin with surface spread up to twice its radius. Film wets only the region within the specified thickness of the stock.</p>
   <p><b>Simulation only.</b> Material properties are illustrative. Verify controller syntax, power timing and clearance independently. The model cannot prevent real shorts.</p>
