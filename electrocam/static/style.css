@@ -90,3 +90,33 @@ label.check input[type=checkbox]{width:15px;height:15px;padding:0;margin:0}
 #pilotKey{margin-bottom:8px;color:#ffca77}
 #pilotKey::before,#edgeKey::before{content:'';display:inline-block;width:30px;border-top:2px dashed;margin-right:7px;vertical-align:middle}
 #stage:has(#pathToggle:not(.active)) :is(#edgeKey,#pilotKey){display:none}
+#projects{flex-shrink:0}
+#openCalibrations{width:100%;margin-bottom:13px}
+#appliedCalibration{margin:0 0 14px;color:var(--teal);overflow-wrap:anywhere}
+#library{width:800px;max-width:95vw;max-height:92dvh;overflow:auto}
+#library nav{margin:12px 0 18px;padding:0;gap:18px}
+#libraryBody{display:grid;grid-template-columns:1fr 1.1fr;gap:24px}
+#library #saveArea,#storedArea{min-width:0}
+#storedArea{border-left:1px solid var(--edge);padding-left:20px}
+#records{max-height:48dvh;overflow:auto}
+.savedItem{border-top:1px solid var(--edge);padding:12px 0}
+.savedItem strong,.savedItem small{display:block;overflow-wrap:anywhere;white-space:pre-line}
+.savedItem small{margin-top:4px;line-height:1.5}
+.savedItem .fileActions{margin-top:8px}
+.savedItem button{font-size:12px;height:30px}
+.fileActions{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+#library label{margin-top:10px}
+#library .check{margin-top:14px}
+#libraryStatus{color:var(--teal);overflow-wrap:anywhere;margin-top:14px;font-size:13px}
+#libraryStatus.warn,#fitSummary.warn{color:#ffbe88}
+#couponWidths{min-height:58px}
+#fitSummary{white-space:pre-line;color:var(--teal);font:12px/1.6 var(--mono);margin-top:12px}
+@media(max-width:940px){header{gap:10px}.project{display:none}}
+@media(max-width:690px){#libraryBody{grid-template-columns:1fr}#storedArea{padding:18px 0 0;border:0;border-top:1px solid var(--edge)}#library nav{gap:8px}#library{padding:16px}#projects span{display:none}#projects{padding:0 8px}#projects i{display:inline-flex}}
+#libraryStatus:empty{display:none}
+@media(max-height:780px) and (min-width:691px){
+  #library{padding:16px 22px;max-height:96dvh}
+  #library nav{margin:4px 0 8px}
+  #library .fileActions,#library label,#fitSummary,#libraryStatus{margin-top:7px}
+  #library #couponWidths{min-height:50px}
+}

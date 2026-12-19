@@ -1,3 +1,4 @@
+import {setupLibrary} from './library.js'
 import {readImportOptions,showReport,setDialect,setupPost} from './workflow.js'
 import {viewer,feedColor} from './viewer.js'
 const $=id=>document.getElementById(id)
@@ -23,7 +24,7 @@ function icon(k,size=17){
 }
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
 const view=viewer(), files={}, fields={}
-let defaults, job, rows=[], result, current=0, timer, controller, speed=1
+let defaults, job, rows=[], result, current=0, timer, controller, speed=1, token, library
 const roles=[
   ['stock','Workpiece','cube','#94bddf','Example · 12 × 8 × 2 mm'],
   ['tool','Active cathode','tool','#ffab65','Example · Stepped tool'],
@@ -130,13 +131,13 @@ function status(text,color='var(--teal)'){
 }
 function dirty(){
   pause()
-  result=null;rows=[];current=0;job=null
+  result=null;rows=[];current=0;job=null;token=null
   $('pilotKey').hidden=$('edgeKey').hidden=$('report').hidden=true
   $('cost').hidden=$('scopeStatus').hidden=true
   $('menu').hidden=$('output').hidden=$('message').hidden=true
   $('export').disabled=$('play').disabled=$('slider').disabled=true
   $('slider').value=0;$('slider').max=0
-  $('project').textContent=files.stock?.name||'Custom job'
+  $('project').textContent=library?.name()||files.stock?.name||'Custom job'
   status('Inputs changed · Preview out of date','#ffc56f')
   $('frameLabel').textContent='Awaiting preview'
   for(const k of ['gap','amps','time','volume','values','coords','stats'])$(k).textContent='—'
@@ -168,11 +169,11 @@ $('fieldExample').onclick=()=>loadExample('field')
 async function loadExample(type){
   if(!confirm('Replace the current program with this sample? The assembly and process settings will stay as they are.'))return
   try{
-    const response=await fetch('/'+type+'-example.nc')
+    const response=await fetch(type+'-example.nc')
     if(!response.ok)throw Error('Could not load sample program')
     const example=await response.text()
     if(controller)return
-    resetSource('mill');$('code').value=example;dirty()
+    library.reset();library.clearReadings();resetSource('mill');$('code').value=example;dirty()
     if(type!=='milling'){
       $('edgeSide').value='inside'
       $('tipDiameter').value='1.9'
@@ -198,9 +199,10 @@ $('codeFile').onchange=async e=>{
   resetFeedback();$('edgeSide').value='off';setDialect()
   $('retractZ').value=''
   $('powerDwell').checked=false
-  $('code').value=program;dirty();$('project').textContent=file.name;e.target.value=''
+  $('code').value=program;dirty();$('project').textContent=library.name()||file.name;e.target.value=''
 }
-function reset(){
+async function reset(startup=false){
+  library.reset();library.clearReadings()
   for(const k in files)delete files[k]
   models()
   resetSource("mill")
@@ -210,7 +212,15 @@ function reset(){
   preset('metal',defaults.materials,'Iron · Fe(II)')
   preset('solution',defaults.electrolytes)
   $('domain').value=s.domain;domain();$('code').value=defaults.code
-  $('project').textContent='Serpentine pass';tab('assembly');execute('preview')
+  if(startup){
+    try{await library.startup()}
+    catch(error){console.error(error);$('projects').title='Host storage unavailable. Open to retry.'}
+    // The built-in sample is a tool-center program with its own heights.
+    $('dialect').value='mill';$('edgeSide').value='off';$('autoZ').checked=false
+    $('powerZ').value='';$('powerDwell').checked=false
+    region();domain();setDialect()
+  }
+  $('project').textContent='Serpentine pass';tab('assembly');await execute('preview')
 }
 $('reset').onclick=()=>{if(confirm('Replace current inputs and results with the example?'))reset()}
 $('help').onclick=()=>$('guide').showModal()
@@ -256,7 +266,8 @@ function display(index){
     ctx.fillRect(width*i,60-h,Math.max(1,width-2),h)
   })
 }
-function accept(data){
+function accept(data,replay){
+  if(data.kind==='cached'){token=data.token;return}
   if(data.kind==='error')throw Error(data.message)
   if(data.kind==='planning'){
     status('Measuring dissolution · 1/2 · '+Math.floor(100*data.progress)+'%')
@@ -271,14 +282,16 @@ function accept(data){
     }
     status(data.program.feedback?.stage==='corrected'?'Checking revised path · 2/2':'Preview ready')
   }else if(data.kind==='step'){
-    rows.push(data);display(rows.length);status((job.program.feedback?'Checking revised path · 2/2 · ':'Simulating · ')+Math.floor(data.progress*100)+'%')
+    rows.push(data)
+    if(replay)return
+    display(rows.length);status((job.program.feedback?'Checking revised path · 2/2 · ':'Simulating · ')+Math.floor(data.progress*100)+'%')
   }else if(data.kind==='rebuild'){
     status('Rebuilding full workpiece…')
   }else if(data.kind==='done'){
     result=data;rows.at(-1).mesh=data.mesh;display(rows.length)
     $('result').value=data.code;$('output').hidden=false;$('export').disabled=false
     showReport(job,result)
-    status('Simulation complete')
+    status(replay?'Saved simulation':'Simulation complete')
   }
 }
 function fail(err){
@@ -298,36 +311,68 @@ function fail(err){
   }
   $('message').textContent=cancelled?'Simulation cancelled. Export is disabled.':err.message
 }
-async function execute(task){
+async function consume(response,task,replay){
+  const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let parts=[],received=false
+  while(true){
+    const {value,done}=await reader.read()
+    if(done)break
+    // Assemble each record once, even when the STL spans thousands of reads.
+    const lines=value.split('\n')
+    for(let i=0;i<lines.length-1;i++){
+      parts.push(lines[i]);accept(JSON.parse(parts.join('')),replay);parts=[];received=true
+    }
+    parts.push(lines.at(-1))
+  }
+  if(!received||parts.join('').trim()||(task==='run'&&!result))throw Error('Simulation stream ended early')
+}
+
+async function restore(item,name){
+  region();domain();setDialect();models()
+  if(item)library.clearReadings()
+  dirty()
+  if(name)$('project').textContent=name
+  if(item?.run){
+    try{
+      const cfg=settings()
+      if(JSON.stringify(cfg)!==JSON.stringify(item.settings)){
+        throw Error('The saved inputs have changed. Run again to refresh the results.')
+      }
+      await execute('run',item)
+    }catch(error){fail(error)}
+  }else await execute('preview')
+}
+
+async function execute(task,replay=null){
   if(controller)return
   const name=$('project').textContent
   dirty();$('project').textContent=name
   controller=new AbortController()
-  const lock=[...document.querySelectorAll('.panels input,.panels select,.panels button,.panels textarea,#reset,#preview')]
+  const lock=[...document.querySelectorAll('.panels input,.panels select,.panels button,.panels textarea,#reset,#preview,#projects')]
   $('run').innerHTML=icon('stop')+'Cancel'
-  status('Voxelizing…')
+  status(replay?'Loading saved run…':'Voxelizing…')
   try{
     const cfg=settings()
     lock.forEach(el=>el.disabled=true)
-    const form=new FormData()
-    form.append('settings',JSON.stringify(cfg));form.append('code',$('code').value)
-    for(const [k,v] of Object.entries(files))form.append(k,v)
-    const response=await fetch('/api/'+task,{method:'POST',headers:{'X-ElectroCAM':'1'},body:form,signal:controller.signal})
-    if(!response.ok)throw Error((await response.json()).detail||response.statusText)
-    const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
-    let parts=[],received=false
-    while(true){
-      const {value,done}=await reader.read()
-      if(done)break
-      // Assemble each record once, even when the STL spans thousands of reads.
-      const lines=value.split('\n')
-      for(let i=0;i<lines.length-1;i++){
-        parts.push(lines[i]);accept(JSON.parse(parts.join('')));parts=[];received=true
-      }
-      parts.push(lines.at(-1))
+    let response
+    if(replay){
+      response=await fetch('api/library/'+replay.id+'/result?revision='+replay.revision,
+                           {headers:{'X-ElectroCAM':'1'},signal:controller.signal})
+    }else{
+      const form=new FormData()
+      form.append('settings',JSON.stringify(cfg));form.append('code',$('code').value)
+      for(const [k,v] of Object.entries(files))form.append(k,v)
+      response=await fetch('api/'+task,{method:'POST',headers:{'X-ElectroCAM':'1','X-ElectroCAM-Cache':'1'},
+                                       body:form,signal:controller.signal})
     }
-    if(!received||(task==='run'&&!result))throw Error('Simulation stream ended early')
-  }catch(err){controller.abort();fail(err)}
+    if(!response.ok)throw Error((await response.json()).detail||response.statusText)
+    await consume(response,task,replay)
+    if(replay)token=replay.run
+  }catch(err){
+    controller.abort()
+    result=null;token=null;$('export').disabled=true;$('output').hidden=true
+    fail(err)
+  }
   finally{
     controller=null;lock.forEach(el=>el.disabled=false)
     $('play').disabled=$('slider').disabled=!rows.length
@@ -372,4 +417,5 @@ $('csv').onclick=()=>{
   save([header,...rows.map(r=>[r.line,r.mode,Number(r.powered),...r.end,r.mode==='G0'?job.rapid:r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves,...(r.adjustment||[0,0,0])].join(','))].join('\n'),'csv')
 }
 setupPost(()=>({job,rows,result}),save)
-try{defaults=await (await fetch('/api/defaults')).json();reset()}catch(err){fail(err)}
+library=setupLibrary({fields,files,settings,restore,save,pause,state:()=>({rows,result,token})})
+try{defaults=await (await fetch('api/defaults')).json();await reset(true)}catch(err){fail(err)}

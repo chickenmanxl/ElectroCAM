@@ -30,9 +30,11 @@ def main():
     except ValidationError as err:
         e = err.errors()[0]
         emit(dict(kind="error", message=" ".join(map(str, (*e["loc"], e["msg"])))))
+        return 2
     except Exception as err:
         emit(dict(kind="error", message=str(err) or type(err).__name__))
+        return 2
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

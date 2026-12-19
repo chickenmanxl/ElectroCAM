@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-      - run: node --test tests/klipper.test.mjs
+      - run: node --test tests/*.test.mjs
       - run: docker compose build
       - name: Numerical and geometry tests
         run: docker compose run --rm -v "$PWD/tests:/app/tests:ro" electrocam python -m unittest discover -s tests -v
@@ -29,5 +29,11 @@ jobs:
           python -m venv /tmp/browser
           /tmp/browser/bin/pip install "playwright>=1.50,<2"
           /tmp/browser/bin/python tests/browser_smoke.py
+      - name: Save a project and reopen it in a fresh browser and container
+        run: |
+          /tmp/browser/bin/python tests/host_smoke.py save
+          docker compose down
+          docker compose up -d --wait --wait-timeout 60
+          /tmp/browser/bin/python tests/host_smoke.py load
       - if: always()
         run: docker compose logs && docker compose down

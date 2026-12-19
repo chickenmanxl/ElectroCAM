@@ -2,8 +2,12 @@ services:
   electrocam:
     build: .
     ports:
-      - "127.0.0.1:8080:8080"
+      - "${ELECTROCAM_BIND:-0.0.0.0}:${ELECTROCAM_PORT:-8080}:8080"
+    volumes:
+      - electrocam-data:/var/lib/electrocam
+    restart: unless-stopped
     environment:
+      ELECTROCAM_PASSWORD: ${ELECTROCAM_PASSWORD:-}
       ELECTROCAM_TIMEOUT_SECONDS: ${ELECTROCAM_TIMEOUT_SECONDS:-1800}
     init: true
     read_only: true
@@ -13,8 +17,11 @@ services:
     security_opt:
       - no-new-privileges:true
     healthcheck:
-      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/api/defaults', timeout=3).close()"]
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8080/health', timeout=3).close()"]
       interval: 10s
       timeout: 5s
       retries: 4
       start_period: 5s
+
+volumes:
+  electrocam-data:

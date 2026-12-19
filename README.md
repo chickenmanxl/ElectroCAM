@@ -16,9 +16,17 @@ cd ElectroCAM
 docker compose up --build -d --wait
 ```
 
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080) in a current desktop browser. Click **Run simulation** to run the built-in example. The viewer uses WebGL 2 with a slower Canvas fallback. It requires no external asset service. Stop with `docker compose down`. To inspect startup problems run `docker compose logs electrocam`.
+Open **http://VM-LAN-IP:8080** from your LAN or Twingate client. For example, use [http://192.168.1.50:8080](http://192.168.1.50:8080) for a VM at 192.168.1.50. Use `hostname -I` on the VM to find its LAN address. Click **Run simulation** to run the built-in example. The viewer uses WebGL 2 with a Canvas fallback.
 
-Compose binds the server to loopback and limits the worker service to 3 GB. For a remote Ubuntu host, forward port 8080 with `ssh -L 8080:127.0.0.1:8080 user@host`. Keep the app on a trusted machine. It has no authentication and uses native CAD parsers. Only open trusted files. The app processes jobs locally with temporary files and holds results in the browser. Reloading clears the job.
+**Network change for existing installations.** Compose now publishes 8080 on all IPv4 interfaces by default. Use a private VM and restrict network access. Anyone who can reach an unprotected host can read and edit the shared workspace. To bind a specific VM address, change the port or enable a password, see [.env.example](.env.example) and the [LAN, Twingate and reverse proxy guide](docs/host.md). Use `ELECTROCAM_BIND=127.0.0.1` for loopback only.
+
+## Projects, settings and calibration
+
+- **Projects → Projects** saves input geometry, source G-code and settings on the host. Include completed results to reopen playback, STL, NC, Klipper and CSV exports without solving again. Use **Update** or **Save a copy** after edits.
+- **Projects → Settings** saves reusable setups. Mark one as the host startup profile to load it automatically in future sessions. Powered Klipper output always requires a fresh selection.
+- **Process → Calibration profiles** accepts measured slot widths once by entry or CSV import. It averages the readings and calculates radial overcut. Optionally fit efficiency from measured mass loss and a matching simulation. Apply a profile to future jobs or save it in a startup setup.
+
+The named Docker volume survives container recreation. Keep it when upgrading. [Read the calibration and backup instructions](docs/host.md#record-a-calibration). The app does not autosave unsaved edits.
 
 ## Fusion and other milling CAM programs → Klipper
 
@@ -113,7 +121,7 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
-node --test tests/klipper.test.mjs  # Klipper post tests with Node 20+
+node --test tests/*.test.mjs  # Klipper and calibration tests with Node 20+
 python -m uvicorn electrocam.server:app --host 127.0.0.1 --port 8080
 ```
 
