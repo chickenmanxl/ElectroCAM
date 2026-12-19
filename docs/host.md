@@ -2,28 +2,7 @@
 
 ## Ubuntu VM and LAN access
 
-From the checkout on the VM, update the code and start the service.
-
-```bash
-git pull --ff-only
-docker compose up --build -d --wait
-docker compose ps
-hostname -I
-```
-
-Choose the VM's LAN address from the last command, ignoring the Docker bridge. For example, a VM at 192.168.1.50 is available at [http://192.168.1.50:8080](http://192.168.1.50:8080). Test from another machine with `curl http://192.168.1.50:8080/health`. The expected response is `{"ok":true}`. No SSH tunnel is needed.
-
-Compose publishes port 8080 on all IPv4 interfaces by default. This includes a public interface if the VM has one. Use a trusted private network and restrict the port to your LAN or connector at the network or Proxmox firewall. Avoid router port forwarding. [Docker port publishing](https://docs.docker.com/engine/network/port-publishing/) can [bypass UFW rules](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
-
-To choose a specific address and port, create or edit `.env` next to `compose.yaml`. Use your VM's actual static address or DHCP reservation. The [example file](../.env.example) lists all options.
-
-```dotenv
-ELECTROCAM_BIND=192.168.1.50
-ELECTROCAM_PORT=8080
-ELECTROCAM_TIMEOUT_SECONDS=1800
-```
-
-Run `docker compose up -d --wait` after editing. The container still listens on 8080 internally. Bind to `127.0.0.1` to restrict the published endpoint to the VM itself.
+Use the **[Ubuntu VM setup guide](setup.md)** for a fresh installation, including [bind address and port settings](setup.md#4-configure-access-before-starting) and [connection checks](setup.md#5-start-the-service-and-verify-access). For an existing host, see [updates](setup.md#update-an-installation) or [troubleshooting](setup.md#troubleshooting).
 
 ### Twingate and access control
 
@@ -86,14 +65,69 @@ Docker uses the named volume `electrocam-data` mounted at `/var/lib/electrocam`.
 
 The SQLite database holds the profiles, uploaded files and compressed result streams. Completed runs not linked to a saved project are eligible for cleanup after 24 hours at startup or on the next write. SQLite reuses freed space. Large meshes and long runs can require considerable disk space. Saved runs remain until their last project reference is removed. **Do not use `docker compose down -v` or prune this volume if you want to keep your projects.** Ordinary `docker compose down`, restarts and rebuilds preserve it.
 
-For a consistent backup, stop the application briefly and copy the entire store folder. Use a new directory for each backup.
+## Back up the workspace
+
+Save open projects first. In the checkout on the Ubuntu VM, run the entire block below. It uses [SQLite's online backup](https://docs.python.org/3/library/sqlite3.html#sqlite3.Connection.backup) to copy the live database, checks the copy, and writes it under your home directory. Allow space for a temporary database copy on the Docker volume and a second copy at the destination.
 
 ```bash
-backup="electrocam-backup-$(date +%Y%m%d-%H%M%S)"
-mkdir "$backup"
-docker compose stop electrocam
-docker compose cp electrocam:/var/lib/electrocam/store/. "$backup/"
-docker compose start electrocam
+(
+  set -eu
+  umask 077
+  backup=$(mktemp -d "$HOME/electrocam-backup-XXXXXXXX")
+  sudo docker compose exec -T electrocam python -c '
+import os, pathlib, shutil, sqlite3, sys, tempfile
+root = pathlib.Path(os.environ["ELECTROCAM_DATA_DIR"])
+source = root / "electrocam.sqlite3"
+with tempfile.TemporaryDirectory(dir=root) as folder:
+    snapshot = pathlib.Path(folder) / source.name
+    src = sqlite3.connect(source.as_uri() + "?mode=ro", uri=True)
+    dst = sqlite3.connect(snapshot)
+    src.backup(dst)
+    if dst.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+        raise SystemExit("Backup failed integrity check")
+    src.close()
+    dst.close()
+    with snapshot.open("rb") as data:
+        shutil.copyfileobj(data, sys.stdout.buffer)
+' > "$backup/partial"
+  test -s "$backup/partial"
+  mv "$backup/partial" "$backup/electrocam.sqlite3"
+  git rev-parse HEAD > "$backup/revision.txt"
+  echo "Backup saved in $backup"
+)
 ```
 
-Keep backups outside the Git checkout or move them to separate storage. To restore, stop the service, back up the current store first, restore the saved folder contents to the same location and ensure the database is writable by container UID/GID 65534. Start the service and check **Projects**.
+Wait for the printed backup location. Copy that directory off the VM. Keep a separate protected copy of `.env` for network and login settings. The database contains your models, programs, profiles and any results saved with a project. A file named `partial` is incomplete.
+
+## Restore to an empty volume
+
+For a replacement VM follow [setup steps 1–4](setup.md#1-prepare-the-vm) and stop **before the first startup**. Work from the new checkout. Use the same code revision recorded in `revision.txt` when possible. Set the bind IP for the new VM.
+
+Copy your backup directory onto the VM. Replace the example path below. This uses a one-off container to load the backup as the application user. It checks the database and refuses to replace an existing database.
+
+```bash
+backup="$HOME/electrocam-backup-XXXXXXXX"
+sudo docker compose run --rm --no-deps -T --build electrocam python -c '
+import os, pathlib, shutil, sqlite3, sys, tempfile
+root = pathlib.Path(os.environ["ELECTROCAM_DATA_DIR"])
+target = root / "electrocam.sqlite3"
+if target.exists():
+    raise SystemExit("This volume already contains a database. Choose an empty volume.")
+with tempfile.TemporaryDirectory(dir=root) as folder:
+    snapshot = pathlib.Path(folder) / target.name
+    with snapshot.open("wb") as out:
+        shutil.copyfileobj(sys.stdin.buffer, out)
+    db = sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)
+    if db.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+        raise SystemExit("Backup failed integrity check")
+    for table in ("records", "uploads", "runs"):
+        db.execute("SELECT 1 FROM " + table + " LIMIT 1")
+    db.close()
+    os.link(snapshot, target)
+    print("Database restored")
+' < "$backup/electrocam.sqlite3"
+```
+
+Only after **Database restored** appears, continue with [step 5](setup.md#5-start-the-service-and-verify-access). Open **Projects** and verify a known job, a saved profile and playback. Keep the original backup until the restored data has been checked.
+
+If an instance is already running on this VM, leave it intact. For a separate recovery test, use a fresh checkout directory with a different [Compose project name](https://docs.docker.com/compose/how-tos/project-name/), such as `ElectroCAM-Recovery`, and set a different host port in its `.env`. Use that same recovery directory for every command.

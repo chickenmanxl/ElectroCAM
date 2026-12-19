@@ -1,6 +1,6 @@
 # Choosing the simulation settings
 
-[Back to the setup and G-code guide](../README.md)
+[Install ElectroCAM](setup.md) · [Project guide](../README.md) · [Milling CAM and Klipper](klipper.md)
 
 ElectroCAM predicts how much metal an existing three-axis path could remove. Its main decisions are which cells contain liquid, how much current crosses each exposed metal face, and how fast the tool can travel given the predicted clearance. The settings below determine those decisions.
 

@@ -1,5 +1,7 @@
 # Milling CAM → ElectroCAM → Klipper
 
+[Install ElectroCAM](setup.md) · [Process settings](process.md) · [Calibration profiles](host.md#record-a-calibration)
+
 ElectroCAM sits between the milling postprocessor and the motion controller. The CAM program defines a three-axis tool-center path or nominal XY wall in work coordinates. ElectroCAM simulates the resulting center path, adjusts feed and emits Klipper commands from the accepted simulation segments. The browser downloads a file. It never sends commands to the machine.
 
 **Check the geometry first.** ElectroCAM does not convert a milling cutter envelope into a cathode shape or automatically move the path away from the workpiece by the target gap. Choose the appropriate path reference below and verify every Z depth. An ordinary milling path can place the electrode inside solid stock before dissolution has cleared it. Use measured parameters and inspect the simulated gap. Machine acceleration, electrical switching latency, fluid flow and override settings can all change actual exposure.

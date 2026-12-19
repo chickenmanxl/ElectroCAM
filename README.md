@@ -8,12 +8,17 @@ ElectroCAM is a self-hosted, three-axis electrochemical machining simulator and 
 
 ## Start on Ubuntu with Docker Compose
 
-Use an x86-64 host with Docker Engine and the Compose v2 plugin. The first build downloads the scientific and CAD libraries.
+**[Install ElectroCAM on an Ubuntu or Proxmox VM](docs/setup.md)** covers Docker installation, LAN access, a first simulation and reopening a saved project. For an existing host, use the [update instructions](docs/setup.md#update-an-installation) or [troubleshooting table](docs/setup.md#troubleshooting).
+
+For a quick start on a trusted private network with Docker Engine and the Compose plugin already installed, run the following on your x86-64 VM. Check the bind address before starting.
 
 ```sh
 git clone https://github.com/chickenmanxl/ElectroCAM.git
 cd ElectroCAM
-docker compose up --build -d --wait
+cp -n .env.example .env
+chmod 600 .env
+nano .env
+sudo docker compose up --build -d --wait
 ```
 
 Open **http://VM-LAN-IP:8080** from your LAN or Twingate client. For example, use [http://192.168.1.50:8080](http://192.168.1.50:8080) for a VM at 192.168.1.50. Use `hostname -I` on the VM to find its LAN address. Click **Run simulation** to run the built-in example. The viewer uses WebGL 2 with a Canvas fallback.
