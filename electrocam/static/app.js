@@ -131,7 +131,7 @@ function status(text,color='var(--teal)'){
 function dirty(){
   pause()
   result=null;rows=[];current=0;job=null
-  $('report').hidden=true
+  $('edgeKey').hidden=$('report').hidden=true
   $('cost').hidden=$('scopeStatus').hidden=true
   $('menu').hidden=$('output').hidden=$('message').hidden=true
   $('export').disabled=$('play').disabled=$('slider').disabled=true
@@ -148,20 +148,32 @@ document.querySelector('.panels').addEventListener('input',()=>{
 })
 $('dialect').onchange=setDialect
 function resetSource(dialect){
+  $('edgeSide').value='off'
+  $('tipDiameter').value=$('measurement').value=''
+  $('calibration').value='side_overcut'
   $('dialect').value=dialect;setDialect()
   $('powerZ').value=$('retractZ').value=''
   $('powerDwell').checked=false;$('dwellUnit').value='s'
   $('switching').value='dry'
 }
-$('millExample').onclick=async()=>{
-  if(!confirm('Replace the current program with the milling example? The assembly and process settings will stay as they are.'))return
+$('millExample').onclick=()=>loadExample(false)
+$('edgeExample').onclick=()=>loadExample(true)
+async function loadExample(edge){
+  if(!confirm('Replace the current program with this sample? The assembly and process settings will stay as they are.'))return
   try{
-    const response=await fetch('/milling-example.nc')
+    const response=await fetch(edge?'/edge-example.nc':'/milling-example.nc')
     if(!response.ok)throw Error('Could not load sample program')
     const example=await response.text()
     if(controller)return
     resetSource('mill');$('code').value=example;dirty()
-    $('project').textContent='Milling example'
+    if(edge){
+      $('edgeSide').value='inside'
+      $('tipDiameter').value='1.9'
+      $('calibration').value='slot_width'
+      $('measurement').value='2.2'
+      setDialect()
+    }
+    $('project').textContent=edge?'Edge example':'Milling example'
   }catch(error){fail(error)}
 }
 $('openCode').onclick=()=>$('codeFile').click()
@@ -171,6 +183,7 @@ $('codeFile').onchange=async e=>{
   const program=await file.text()
   if(controller)return
   $('switching').value='dry'
+  $('edgeSide').value='off';setDialect()
   $('retractZ').value=''
   $('powerDwell').checked=false
   $('code').value=program;dirty();$('project').textContent=file.name;e.target.value=''

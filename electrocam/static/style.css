@@ -73,7 +73,7 @@ dialog p{color:#c5d3df}dialog::backdrop{background:#03070ba8}
 #extras label,#post h3,#post .check,#post #limits>div,#limits{margin-top:12px}
 #program #code{min-height:195px}
 #millOptions>p{margin:0}
-#millExample,#postSetup{width:100%;margin-top:8px}
+.samples,#postSetup{width:100%;margin-top:8px}
 #report,#postSummary{white-space:pre-line;overflow-wrap:anywhere;font:12px/1.6 var(--mono);background:#10171e;border:1px solid var(--edge);padding:10px;border-radius:6px;margin-top:12px}
 #report.warn,#postSummary.warn{color:#ffbe88}
 #post{width:510px;max-width:95vw;max-height:93dvh;overflow:auto}
@@ -83,3 +83,9 @@ label.check input[type=checkbox]{width:15px;height:15px;padding:0;margin:0}
 #postWarning{margin:6px 0;color:#eac492}
 #klipperPreview{min-height:145px;font-size:12px;margin-top:12px}
 #downloadPost{width:100%;margin-top:10px}
+
+#millOptions label,#pumpConfig label{margin-top:10px}
+#edgeSummary{color:var(--teal)}
+#edgeKey{margin-bottom:10px;color:#ffaae1}
+#edgeKey::before{content:'';display:inline-block;width:30px;border-top:2px dashed;margin-right:7px;vertical-align:middle}
+#stage:has(#pathToggle:not(.active)) #edgeKey{display:none}

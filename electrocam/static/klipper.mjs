@@ -9,6 +9,12 @@ export function xyz(point,offset){
   return point.map((value,i)=>'XYZ'[i]+decimal(value+offset[i])).join(' ')
 }
 
+function digital(name){
+  if(!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name))
+    throw Error('Enter a configured Klipper output_pin name.')
+  return [0,1].map(v=>'SET_PIN PIN='+name+' VALUE='+v)
+}
+
 function commands(profile){
   if(profile.mode==='dry')return null
   if(profile.mode==='macros'){
@@ -17,17 +23,22 @@ function commands(profile){
       throw Error('Enter two distinct Klipper macro names, without arguments.')
     return names
   }
-  if(profile.mode==='pin'){
-    const name=profile.pin.trim()
-    if(!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name))
-      throw Error('Enter the configured Klipper output_pin name.')
-    return [0,1].map(v=>'SET_PIN PIN='+name+' VALUE='+v)
-  }
+  if(profile.mode==='pin'||profile.mode==='dual')return digital(profile.pin.trim())
   throw Error('Select a Klipper output mode.')
 }
 
 export function preflight(job,profile){
   const power=commands(profile)
+  let pump=null
+  if(profile.mode==='dual'){
+    pump=digital(profile.pump.trim())
+    if(pump[0].toLowerCase()===power[0].toLowerCase())
+      throw Error('ECM power and pump require separate outputs.')
+    for(const seconds of [profile.prime,profile.flush]){
+      if(!Number.isFinite(seconds)||seconds<.001||seconds>3600)
+        throw Error('Enter prime and flush times from 0.001 to 3600 seconds.')
+    }
+  }
   const {offset}=profile
   const start=xyz(job.start,offset)
   const bounds=job.program.bounds.map(p=>xyz(p,offset))
@@ -42,11 +53,11 @@ export function preflight(job,profile){
     }
   }
   if(power&&!job.program.powered)throw Error('No powered motion or dwell. Check spindle state and power height.')
-  return {power,start,bounds}
+  return {power,pump,start,bounds}
 }
 
 export function klipper(job,rows,profile){
-  const {power,start}=preflight(job,profile)
+  const {power,pump,start}=preflight(job,profile)
   if(!rows.length)throw Error('Run a complete simulation before export.')
   const lines=[
     '; ElectroCAM | Klipper | '+(power?'ECM POWER COMMANDS ENABLED':'MOTION ONLY - ISOLATE ECM POWER'),
@@ -56,6 +67,7 @@ export function klipper(job,rows,profile){
   ]
   if(power)lines.push(power[0])
   lines.push('G90')
+  if(pump)lines.push(pump[1],'G4 P'+decimal(profile.prime*1000,6),'M400')
   let enabled=false
   for(const r of rows){
     if(typeof r.powered!=='boolean' || (r.mode==='G0'&&r.powered))
@@ -76,6 +88,7 @@ export function klipper(job,rows,profile){
   }
   lines.push('M400')
   if(power)lines.push(power[0])
+  if(pump)lines.push('G4 P'+decimal(profile.flush*1000,6),'M400',pump[0])
   lines.push('; End of ElectroCAM job')
   return lines.join('\n')+'\n'
 }

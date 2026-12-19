@@ -37,3 +37,21 @@ test('reject command injection and invalid switching profiles',()=>{
   assert.throws(()=>commands({...dry,mode:'pin',pin:'foo VALUE=1'}))
   assert.throws(()=>preflight({...job,program:{...job.program,powered:0}},powered))
 })
+
+const dual={...dry,mode:'dual',pin:'ecm_enable',pump:'ecm_pump',prime:1.25,flush:.875}
+test('prime once, maintain pump over rapids, flush after last cut with power off',()=>{
+  const text=klipper(job,[...rows,rows[1]],dual)
+  assert.match(text,/M400\nSET_PIN PIN=ecm_enable VALUE=0\nG90\nSET_PIN PIN=ecm_pump VALUE=1\nG4 P1250\nM400\nG1/)
+  assert.equal(text.match(/PIN=ecm_pump/g).length,2)
+  assert.equal(text.match(/PIN=ecm_enable VALUE=1/g).length,2)
+  assert.match(text,/G4 P250\nM400\nSET_PIN PIN=ecm_enable VALUE=0\nG90\nG1 X11 Y20 Z35 F800\nM400\nSET_PIN PIN=ecm_enable VALUE=1/)
+  assert.match(text,/M400\nSET_PIN PIN=ecm_enable VALUE=0\nG4 P875\nM400\nSET_PIN PIN=ecm_pump VALUE=0\n; End/)
+  assert.doesNotMatch(klipper(job,rows,{...dual,mode:'dry'}),/SET_PIN/)
+})
+test('reject duplicate outputs, injected arguments and invalid pump delays',()=>{
+  for(const pump of ['ECM_ENABLE','pump VALUE=1','pump\nM400',''])
+    assert.throws(()=>commands({...dual,pump}))
+  for(const key of ['prime','flush'])
+    for(const value of [0,-1,NaN,Infinity,3601,undefined])
+      assert.throws(()=>commands({...dual,[key]:value}))
+})

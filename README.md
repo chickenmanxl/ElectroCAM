@@ -22,9 +22,10 @@ Compose binds the server to loopback and limits the worker service to 3 GB. For 
 
 ## Fusion and other milling CAM programs → Klipper
 
-1. Post one three-axis setup and tool. For Fusion, choose **Grbl** and **Safe Retracts → Clearance Height**, with compensation calculated in CAM.
-2. Open **G-code → Milling CAM · Fusion / Grbl**. Load the posted file or try the [sample program](electrocam/static/milling-example.nc). Enter the actual initial tool position in Assembly. Review spindle intent, unpowered rapids, optional work-Z power ceiling and any dwell settings.
-3. Preview and simulate. Open **Export → Klipper · .gcode**, map the work origin and check XYZ bounds. Start with **Motion only** and physically isolate ECM power. Optional Klipper macros or a named digital output handle switching once configured and verified.
+1. Post one three-axis setup and tool. For Fusion choose **Grbl** and **Safe Retracts → Clearance Height**. For a nominal wall use **2D Contour → Passes → Compensation Type → Off** with no leads, overlap, stock allowance or ramps. For an existing tool-center path keep **In computer**.
+2. Open **G-code → Milling CAM · Fusion / Grbl** and load the posted file. **Path reference** defaults to **Tool center** each time you open a file. For a wall choose **Inside** or **Outside** for a closed profile, or **Left** or **Right** relative to travel. Enter the round active tip diameter and either the radial overcut per side or the measured width of a straight test slot.
+3. Enter the actual starting XYZ in Assembly. Preview the dashed pink nominal wall and the colored compensated centerline. The XY offset is the active radius plus radial overcut. Z is unchanged. Try **Edge sample** with the default assembly for an [8 × 5 mm wall](electrocam/static/edge-example.nc), or **Milling sample** for a [centerline example](electrocam/static/milling-example.nc).
+4. Check power states, simulate, then open **Export → Klipper · .gcode**. Map the origin and check travel. Start with **Motion only** and electrically isolate the loads. **Two fan headers · ECM + pump** uses separate Klipper digital outputs with adjustable prime and flush times. The pump runs through travel while ECM power follows the simulation. Single-output and macro options remain available.
 
 The [milling-to-Klipper guide](docs/klipper.md) covers the input dialect, safe-retract replacements, power timing, start position, travel checks and output examples. The Klipper file is built from the simulated segments. A separate Generic NC download retains the original milling-style output format.
 

@@ -201,6 +201,12 @@ export function viewer(){
     }
     if($('pathToggle').classList.contains('active')){
       fg.lineCap='round'
+      fg.strokeStyle='#ffaae1';fg.lineWidth=2;fg.setLineDash([7,4])
+      for(const edge of job.edges){
+        fg.beginPath();fg.moveTo(...project(edge[0]))
+        for(let i=1;i<edge.length;i++)fg.lineTo(...project(edge[i]))
+        fg.stroke()
+      }
       for(const outline of [true,false]){
         let a=project(job.start)
         for(const [p,feed,mode,powered] of path){
@@ -234,6 +240,9 @@ export function viewer(){
       for(const delta of moving?[pos,...path.map(p=>p[0])]:[zero]){
         for(const point of bounds)point.forEach((n,i)=>limits[i].push(n+delta[i]))
       }
+    }
+    for(const edge of job.edges){
+      for(const point of edge)point.forEach((n,i)=>limits[i].push(n))
     }
     worldSize=limits.map(a=>Math.max(...a)-Math.min(...a))
     worldCenter=limits.map(a=>(Math.max(...a)+Math.min(...a))/2)

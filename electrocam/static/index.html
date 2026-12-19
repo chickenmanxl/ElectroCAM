@@ -69,6 +69,23 @@
         <input type="file" hidden id="codeFile" accept=".nc,.gcode,.tap,.ngc,.txt,.cnc,.mpf,.min,.ncc,.gc">
         <div id="millOptions">
           <p class="hint">Post one tool in one work frame. Choose Clearance Height for Fusion retracts. Rapids always switch ECM off.</p>
+          <label>Path reference<select id="edgeSide">
+            <option value="off">Tool center · use posted XY</option>
+            <option value="inside">Edge · inside closed contour</option>
+            <option value="outside">Edge · outside closed contour</option>
+            <option value="left">Edge · left of travel</option>
+            <option value="right">Edge · right of travel</option>
+          </select></label>
+          <div id="edgeOptions" hidden>
+            <p class="hint">Fusion 2D Contour → Compensation Type → Off. Use flat passes without leads or ramps. Z stays unchanged.</p>
+            <label>Active tip diameter [mm]<input id="tipDiameter" type="number" step="any" min="0" required></label>
+            <label>Overcut calibration<select id="calibration">
+              <option value="side_overcut">Radial overcut per side</option>
+              <option value="slot_width">Measured test slot width</option>
+            </select></label>
+            <label><span id="measurementLabel"></span><input id="measurement" type="number" step="any" min="0" required></label>
+            <p id="edgeSummary" class="hint" aria-live="polite"></p>
+          </div>
           <details id="extras">
             <summary>Power, retracts and dwell</summary>
             <label>Power at or below work Z [mm]<input id="powerZ" type="number" step="any" placeholder="No height limit"></label>
@@ -81,10 +98,10 @@
         </div>
         <p id="strictHelp" class="hint" hidden>XY arcs and G4 P in seconds. Turn power off with M5 before G0 when using explicit power commands.</p>
         <textarea id="code" spellcheck="false" aria-label="Source G-code"></textarea>
-        <button id="millExample">Load milling sample</button>
+        <div class="fields samples"><button id="millExample">Milling sample</button><button id="edgeExample">Edge sample</button></div>
         <div id="report" hidden></div>
         <button id="postSetup">Klipper setup and preview</button>
-        <p class="hint">Klipper export defaults to motion only. For a powered job, select configured macros or a digital output in the export dialog.</p>
+        <p class="hint">Klipper export defaults to motion only. For a powered job, select configured macros or digital outputs in the export dialog.</p>
         <details id="output" hidden><summary>Generic NC preview · not for Klipper</summary><textarea id="result" aria-label="Optimized G-code" readonly></textarea></details>
       </section>
     </div>
@@ -111,7 +128,7 @@
         <button id="gridToggle" title="Floor grid" class="active"><i data-icon="grid"></i></button>
         <button id="pathToggle" title="Toolpath" class="active"><i data-icon="path"></i></button>
       </div>
-      <div id="legend"><span id="legendTitle">Programmed feed</span> <span class="units">mm/min</span><div class="gradient"></div><div id="ticks"></div></div>
+      <div id="legend"><div id="edgeKey" hidden>Nominal wall</div><span id="legendTitle">Programmed feed</span> <span class="units">mm/min</span><div class="gradient"></div><div id="ticks"></div></div>
       <div id="message" role="alert" hidden></div>
     </div>
     <div class="playback">
@@ -139,13 +156,22 @@
   <label>ECM power output<select id="switching">
     <option value="dry">Motion only · no power commands</option>
     <option value="macros">Klipper macros</option>
+    <option value="dual">Two fan headers · ECM + pump</option>
     <option value="pin">Digital output · SET_PIN</option>
   </select></label>
   <div id="macros" class="fields" hidden>
     <label>On macro<input type="text" id="onMacro" value="ECM_ON"></label>
     <label>Off macro<input type="text" id="offMacro" value="ECM_OFF"></label>
   </div>
-  <label id="pinConfig" hidden>Configured output_pin name<input id="pin" type="text" placeholder="ecm_enable"></label>
+  <label id="pinConfig" hidden>ECM output_pin name<input id="pin" type="text" value="ecm_enable"></label>
+  <div id="pumpConfig" hidden>
+    <label>Pump output_pin name<input id="pump" type="text" value="ecm_pump"></label>
+    <div class="fields">
+      <label>Prime before motion [s]<input id="prime" type="number" min="0.001" max="3600" step="any" value="2"></label>
+      <label>Flush after motion [s]<input id="flush" type="number" min="0.001" max="3600" step="any" value="2"></label>
+    </div>
+    <p class="hint">Use two digital output_pin sections. Pump stays on across travel. Delays are examples. Verify flow independently and interlock ECM power.</p>
+  </div>
   <p class="hint" id="postWarning"></p>
   <div id="postSummary" aria-live="polite"></div>
   <textarea id="klipperPreview" spellcheck="false" aria-label="Klipper G-code" readonly hidden></textarea>

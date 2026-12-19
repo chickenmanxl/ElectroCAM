@@ -33,6 +33,12 @@ class Assembly:
         self.report = {}
         self.moves = parse(code, cfg.start, cfg.pitch,
                            milling=cfg if cfg.dialect == "mill" else None, report=self.report)
+        self.edges = []
+        if cfg.edge_side != "off":
+            from .contours import compensate
+            self.moves, self.edges, self.report["compensation"] = compensate(self.moves, cfg)
+            self.report.update(powered=sum(m.powered for m in self.moves),
+                               travel=sum(not m.powered for m in self.moves))
         self.meshes = {}
         for role in ("stock", "tool", "mask", "sleeve"):
             try:
@@ -145,7 +151,7 @@ class Assembly:
             material = np.zeros(self.grid.shape, bool)
             material[tuple(points.T)] = True
             voxels[role] = geo.packed(self.grid.surface(material), self.anchor*self.cfg.pitch)
-        return dict(kind="preview", program=self.report, rapid=self.cfg.rapid, voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
+        return dict(kind="preview", edges=self.edges, program=self.report, rapid=self.cfg.rapid, voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
                     gap=self.worst, volume=None if self.window else self.initial*self.cfg.pitch**3,
                     window=self.window_info(),
                     export_shape=self.window.export_grid.shape if self.window else self.grid.shape,

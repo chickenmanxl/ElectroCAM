@@ -64,6 +64,38 @@ with sync_playwright() as p:
         page.click("#downloadPost")
     text = active.value.path().read_text()
     assert "M400\nECM_ON\nG90\nG1" in text and "M400\nECM_OFF\nG90\nG4 P100" in text
+    page.select_option("#switching", "dual")
+    page.fill("#pump", "ecm_enable")
+    assert page.locator("#downloadPost").is_disabled()
+    page.fill("#pump", "ecm_pump")
+    page.fill("#prime", "1.25")
+    page.fill("#flush", "3")
+    with page.expect_download() as dual:
+        page.click("#downloadPost")
+    text = dual.value.path().read_text()
+    assert "SET_PIN PIN=ecm_pump VALUE=1\nG4 P1250" in text
+    assert "SET_PIN PIN=ecm_enable VALUE=1" in text
+    assert "SET_PIN PIN=ecm_enable VALUE=0\nG4 P3000\nM400\nSET_PIN PIN=ecm_pump VALUE=0" in text
+    page.click("#closePost")
+
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#edgeExample")
+    page.wait_for_function("document.querySelector('#edgeSide').value==='inside'")
+    assert page.locator("#switching").input_value() == "dry"
+    page.click("#preview")
+    page.get_by_text("Preview ready", exact=True).wait_for()
+    assert "XY offset 1.1 mm" in page.locator("#report").inner_text()
+    assert page.locator("#edgeKey").is_visible()
+    page.select_option("#calibration", "side_overcut")
+    assert not page.locator("#measurement").input_value()
+    page.fill("#measurement", "0.15")
+    page.select_option("#edgeSide", "left")
+    page.fill("#code", "G0 Y-2.6\nG1 X-3.25 F10\nG0 Z1.4")
+    page.click("#run")
+    page.get_by_text("Simulation complete", exact=True).wait_for(timeout=90000)
+    page.click("#postSetup")
+    text = page.locator("#klipperPreview").input_value()
+    assert "X6.75 Y-1.5 Z1.4" in text and "SET_PIN" not in text, text
     page.click("#closePost")
     assert not errors, errors
     browser.close()

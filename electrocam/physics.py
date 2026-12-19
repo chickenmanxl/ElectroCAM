@@ -15,6 +15,10 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     start: tuple[float, float, float] = (-3.5, -1.5, 1.2)
     dialect: Literal["native", "mill"] = "native"
+    edge_side: Literal["off", "inside", "outside", "left", "right"] = "off"
+    tip_diameter: float | None = Field(None, gt=0, le=10000)
+    side_overcut: float | None = Field(None, ge=0, le=10000)
+    slot_width: float | None = Field(None, gt=0, le=30000)
     power_z: float | None = None
     retract_z: float | None = None
     dwell_ms: bool = False
@@ -42,6 +46,13 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def check_gap(self):
+        if self.edge_side != "off":
+            if self.dialect != "mill" or self.tip_diameter is None:
+                raise ValueError("Edge offsets require milling input and a round active tip diameter")
+            if (self.side_overcut is None) == (self.slot_width is None):
+                raise ValueError("Enter either radial overcut or a measured test-slot width")
+            if self.slot_width is not None and self.slot_width < self.tip_diameter:
+                raise ValueError("Test slot must be at least as wide as the active tip")
         if self.minimum < self.pitch or self.target <= self.minimum:
             raise ValueError("Use pitch ≤ minimum gap < target gap")
         if self.scope == "window" and self.margin < self.target:
