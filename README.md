@@ -24,10 +24,21 @@ Compose binds the server to loopback and limits the worker service to 3 GB. For 
 
 1. Post one three-axis setup and tool. For Fusion choose **Grbl** and **Safe Retracts → Clearance Height**. For a nominal wall use **2D Contour → Passes → Compensation Type → Off** with no leads, overlap, stock allowance or ramps. For an existing tool-center path keep **In computer**.
 2. Open **G-code → Milling CAM · Fusion / Grbl** and load the posted file. **Path reference** defaults to **Tool center** each time you open a file. For a wall choose **Inside** or **Outside** for a closed profile, or **Left** or **Right** relative to travel. Enter the round active tip diameter and either the radial overcut per side or the measured width of a straight test slot.
-3. Enter the actual starting XYZ in Assembly. Preview the dashed pink nominal wall and the colored compensated centerline. The XY offset is the active radius plus radial overcut. Z is unchanged. Try **Edge sample** with the default assembly for an [8 × 5 mm wall](electrocam/static/edge-example.nc), or **Milling sample** for a [centerline example](electrocam/static/milling-example.nc).
+3. Enter the actual starting XYZ in Assembly. Preview the dashed pink nominal wall and the colored compensated centerline. By default the XY offset is the active radius plus radial overcut and the tool follows posted Z. Try **Edge sample** with the default assembly for an [8 × 5 mm wall](electrocam/static/edge-example.nc), or **Milling sample** for a [centerline example](electrocam/static/milling-example.nc).
 4. Check power states, simulate, then open **Export → Klipper · .gcode**. Map the origin and check travel. Start with **Motion only** and electrically isolate the loads. **Two fan headers · ECM + pump** uses separate Klipper digital outputs with adjustable prime and flush times. The pump runs through travel while ECM power follows the simulation. Single-output and macro options remain available.
 
 The [milling-to-Klipper guide](docs/klipper.md) covers the input dialect, safe-retract replacements, power timing, start position, travel checks and output examples. The Klipper file is built from the simulated segments. A separate Generic NC download retains the original milling-style output format.
+
+## Variable overcut and automatic Z
+
+In **G-code → Milling CAM**, choose either or both of these options. They default to off when you open a file.
+
+- **Variable overcut from simulation** needs an edge and cut side. The first simulation measures the width of the dissolved region toward the wall at your chosen depth. ElectroCAM adjusts the centerline along the pass. Enter a measured initial overcut if available or leave the radial value blank to start at zero.
+- **Automatic Z** interprets each level cutting Z as the desired finished floor in work coordinates. ElectroCAM starts one target gap above that floor and adjusts the lift according to the simulated depth error. This also works with a tool-center XY path. Leave it off for files that already specify cathode heights.
+
+Try **G-code → Try variable XY + Z sample → Run simulation** with the default assembly. **Update preview** shows the starting estimate. A run measures dissolution and then simulates the revised path from fresh stock. Pink dashes show the nominal wall, amber dashes show the initial path, and the colored line shows the path used for export.
+
+Use flat passes with separate vertical approaches and retracts. Inspect the reported correction ranges, warnings, floor error and final surface before using any output. This is one bounded correction, so residual errors can remain or increase. Read the [setup, assumptions and worked example](docs/klipper.md#variable-overcut-and-automatic-z) before applying it to your own part.
 
 ## Larger parts and finer resolution
 

@@ -37,6 +37,12 @@ def _join(point, before, after, side, radius, tolerance):
     return [*result, point + radius*n2]
 
 
+def cut_side(xy, selection):
+    if selection in ("inside", "outside"):
+        return 1 if Polygon(xy).exterior.is_ccw == (selection == "inside") else -1
+    return 1 if selection == "left" else -1
+
+
 def offset(xy, selection, radius, pitch):
     """Return the first XY and (source segment index, end XY) pairs in travel order."""
     xy = np.asarray(xy, float).copy()
@@ -49,10 +55,7 @@ def offset(xy, selection, radius, pitch):
     edge = LineString(xy)
     if not edge.is_simple or (closed and (len(xy) < 4 or not Polygon(xy).is_valid)):
         raise ValueError("Edge crosses or overlaps itself. Post one simple contour per pass.")
-    if selection in ("inside", "outside"):
-        side = 1 if Polygon(xy).exterior.is_ccw == (selection == "inside") else -1
-    else:
-        side = 1 if selection == "left" else -1
+    side = cut_side(xy, selection)
     delta = np.diff(xy, axis=0)
     lengths = np.linalg.norm(delta, axis=1)
     if np.any(lengths < EPS):
@@ -161,8 +164,11 @@ def compensate(moves, cfg):
         elif move.powered:
             raise ValueError(f"Line {move.line}: Isolated powered plunge or dwell has no edge.")
         previous = result[-1].end if result else points[0]
-        if move.mode == "G4" or not np.array_equal(previous, target):
-            result.append(replace(move, end=target))
+        # The pilot offset can place an XY approach exactly at the start.
+        # Retain its source block so the revised offset can move it again.
+        keep_link = cfg.variable_overcut and xy_motion[i] and not move.powered
+        if move.mode == "G4" or keep_link or not np.array_equal(previous, target):
+            result.append(replace(move, end=target, xy_link=bool(keep_link)))
         i += 1
     if len(result) > MAX_MOVES:
         raise ValueError("More than 10,000 blocks after edge compensation")

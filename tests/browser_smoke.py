@@ -1,4 +1,5 @@
 """Run against a local Compose instance with Playwright and Chrome installed."""
+import csv
 import shutil
 from playwright.sync_api import sync_playwright
 
@@ -97,5 +98,36 @@ with sync_playwright() as p:
     text = page.locator("#klipperPreview").input_value()
     assert "X6.75 Y-1.5 Z1.4" in text and "SET_PIN" not in text, text
     page.click("#closePost")
+    assert not errors, errors
+    # Return to the default material and pitch to exercise the shipped sample.
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#reset")
+    page.get_by_text("Preview ready", exact=True).wait_for()
+    page.click('[data-tab="program"]')
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.click("#fieldExample")
+    page.wait_for_function("document.querySelector('#autoZ').checked")
+    assert page.is_checked("#variableOvercut")
+    page.fill("#correctionLimit", "0")
+    page.click("#preview")
+    assert "positive correction" in page.locator("#message").inner_text()
+    page.fill("#correctionLimit", "0.25")
+    page.click("#preview")
+    page.get_by_text("Preview ready", exact=True).wait_for()
+    assert "Starting Z lift" in page.locator("#report").inner_text()
+    page.click("#run")
+    page.get_by_text("Simulation complete", exact=True).wait_for(timeout=150000)
+    assert "Max floor error" in page.locator("#report").inner_text()
+    assert page.is_visible("#pilotKey")
+    page.click("#export")
+    with page.expect_download() as trace:
+        page.click("#csv")
+    steps = list(csv.DictReader(trace.value.path().read_text().splitlines()))
+    assert any(abs(float(r["delta_y_mm"])) > .01 for r in steps)
+    assert any(float(r["z_lift_mm"]) > .1 for r in steps)
+    page.click("#postSetup")
+    assert page.locator("#switching").input_value() == "dry"
+    text = page.locator("#klipperPreview").input_value()
+    assert "Z-0.15" not in text and "SET_PIN" not in text
     assert not errors, errors
     browser.close()

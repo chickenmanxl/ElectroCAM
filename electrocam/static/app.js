@@ -131,7 +131,7 @@ function status(text,color='var(--teal)'){
 function dirty(){
   pause()
   result=null;rows=[];current=0;job=null
-  $('edgeKey').hidden=$('report').hidden=true
+  $('pilotKey').hidden=$('edgeKey').hidden=$('report').hidden=true
   $('cost').hidden=$('scopeStatus').hidden=true
   $('menu').hidden=$('output').hidden=$('message').hidden=true
   $('export').disabled=$('play').disabled=$('slider').disabled=true
@@ -147,7 +147,13 @@ document.querySelector('.panels').addEventListener('input',()=>{
   dirty()
 })
 $('dialect').onchange=setDialect
+function resetFeedback(){
+  $('autoZ').checked=$('variableOvercut').checked=false
+  $('wallDepth').value=''
+  $('correctionLimit').value='0.25'
+}
 function resetSource(dialect){
+  resetFeedback()
   $('edgeSide').value='off'
   $('tipDiameter').value=$('measurement').value=''
   $('calibration').value='side_overcut'
@@ -156,24 +162,30 @@ function resetSource(dialect){
   $('powerDwell').checked=false;$('dwellUnit').value='s'
   $('switching').value='dry'
 }
-$('millExample').onclick=()=>loadExample(false)
-$('edgeExample').onclick=()=>loadExample(true)
-async function loadExample(edge){
+$('millExample').onclick=()=>loadExample('milling')
+$('edgeExample').onclick=()=>loadExample('edge')
+$('fieldExample').onclick=()=>loadExample('field')
+async function loadExample(type){
   if(!confirm('Replace the current program with this sample? The assembly and process settings will stay as they are.'))return
   try{
-    const response=await fetch(edge?'/edge-example.nc':'/milling-example.nc')
+    const response=await fetch('/'+type+'-example.nc')
     if(!response.ok)throw Error('Could not load sample program')
     const example=await response.text()
     if(controller)return
     resetSource('mill');$('code').value=example;dirty()
-    if(edge){
+    if(type!=='milling'){
       $('edgeSide').value='inside'
       $('tipDiameter').value='1.9'
       $('calibration').value='slot_width'
       $('measurement').value='2.2'
+      if(type==='field'){
+        $('edgeSide').value='left'
+        $('variableOvercut').checked=$('autoZ').checked=true
+        $('wallDepth').value='0.15'
+      }
       setDialect()
     }
-    $('project').textContent=edge?'Edge example':'Milling example'
+    $('project').textContent=type[0].toUpperCase()+type.slice(1)+' example'
   }catch(error){fail(error)}
 }
 $('openCode').onclick=()=>$('codeFile').click()
@@ -183,7 +195,7 @@ $('codeFile').onchange=async e=>{
   const program=await file.text()
   if(controller)return
   $('switching').value='dry'
-  $('edgeSide').value='off';setDialect()
+  resetFeedback();$('edgeSide').value='off';setDialect()
   $('retractZ').value=''
   $('powerDwell').checked=false
   $('code').value=program;dirty();$('project').textContent=file.name;e.target.value=''
@@ -246,7 +258,9 @@ function display(index){
 }
 function accept(data){
   if(data.kind==='error')throw Error(data.message)
-  if(data.kind==='preview'){
+  if(data.kind==='planning'){
+    status('Measuring dissolution · 1/2 · '+Math.floor(100*data.progress)+'%')
+  }else if(data.kind==='preview'){
     job=data;view.load(job);display(0);showReport(job)
     const count=shape=>shape.reduce((n,x)=>n*x,1).toLocaleString()
     $('cost').hidden=false
@@ -255,14 +269,15 @@ function accept(data){
     if(data.gap<+fields.minimum.value){
       throw Error('Initial gap is below the minimum. Check the tool start, pitch and coordinate frames.')
     }
-    status('Preview ready')
+    status(data.program.feedback?.stage==='corrected'?'Checking revised path · 2/2':'Preview ready')
   }else if(data.kind==='step'){
-    rows.push(data);display(rows.length);status('Simulating · '+Math.floor(data.progress*100)+'%')
+    rows.push(data);display(rows.length);status((job.program.feedback?'Checking revised path · 2/2 · ':'Simulating · ')+Math.floor(data.progress*100)+'%')
   }else if(data.kind==='rebuild'){
     status('Rebuilding full workpiece…')
   }else if(data.kind==='done'){
     result=data;rows.at(-1).mesh=data.mesh;display(rows.length)
     $('result').value=data.code;$('output').hidden=false;$('export').disabled=false
+    showReport(job,result)
     status('Simulation complete')
   }
 }
@@ -353,8 +368,8 @@ $('stl').onclick=()=>{
   save(new Blob(chunks),'stl')
 }
 $('csv').onclick=()=>{
-  const header='source_line,mode,ecm_powered,x_mm,y_mm,z_mm,feed_mm_min,time_s,gap_bound_mm,minimum_mm,current_A,peak_A_cm2,removed_mm3,active_cells,relative_residual,field_solves'
-  save([header,...rows.map(r=>[r.line,r.mode,Number(r.powered),...r.end,r.mode==='G0'?job.rapid:r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves].join(','))].join('\n'),'csv')
+  const header='source_line,mode,ecm_powered,x_mm,y_mm,z_mm,feed_mm_min,time_s,gap_bound_mm,minimum_mm,current_A,peak_A_cm2,removed_mm3,active_cells,relative_residual,field_solves,delta_x_mm,delta_y_mm,z_lift_mm'
+  save([header,...rows.map(r=>[r.line,r.mode,Number(r.powered),...r.end,r.mode==='G0'?job.rapid:r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves,...(r.adjustment||[0,0,0])].join(','))].join('\n'),'csv')
 }
 setupPost(()=>({job,rows,result}),save)
 try{defaults=await (await fetch('/api/defaults')).json();reset()}catch(err){fail(err)}

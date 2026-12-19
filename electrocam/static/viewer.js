@@ -201,6 +201,12 @@ export function viewer(){
     }
     if($('pathToggle').classList.contains('active')){
       fg.lineCap='round'
+      if(job.pilot_path.length){
+        fg.strokeStyle='#ffca77';fg.lineWidth=1.7;fg.setLineDash([3,4])
+        fg.beginPath();fg.moveTo(...project(job.pilot_path[0]))
+        for(let i=1;i<job.pilot_path.length;i++)fg.lineTo(...project(job.pilot_path[i]))
+        fg.stroke()
+      }
       fg.strokeStyle='#ffaae1';fg.lineWidth=2;fg.setLineDash([7,4])
       for(const edge of job.edges){
         fg.beginPath();fg.moveTo(...project(edge[0]))
@@ -241,7 +247,7 @@ export function viewer(){
         for(const point of bounds)point.forEach((n,i)=>limits[i].push(n+delta[i]))
       }
     }
-    for(const edge of job.edges){
+    for(const edge of [...job.edges,job.pilot_path]){
       for(const point of edge)point.forEach((n,i)=>limits[i].push(n))
     }
     worldSize=limits.map(a=>Math.max(...a)-Math.min(...a))

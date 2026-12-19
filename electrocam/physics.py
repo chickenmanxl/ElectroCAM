@@ -19,6 +19,10 @@ class Settings(BaseModel):
     tip_diameter: float | None = Field(None, gt=0, le=10000)
     side_overcut: float | None = Field(None, ge=0, le=10000)
     slot_width: float | None = Field(None, gt=0, le=30000)
+    variable_overcut: bool = False
+    auto_z: bool = False
+    correction_limit: float = Field(.25, gt=0, le=100)
+    wall_depth: float | None = Field(None, gt=0, le=10000)
     power_z: float | None = None
     retract_z: float | None = None
     dwell_ms: bool = False
@@ -46,9 +50,15 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def check_gap(self):
+        if self.variable_overcut and self.edge_side == "off":
+            raise ValueError("Variable overcut requires a nominal edge and a cut side")
+        if self.auto_z and self.dialect != "mill":
+            raise ValueError("Automatic floor Z requires milling input")
         if self.edge_side != "off":
             if self.dialect != "mill" or self.tip_diameter is None:
                 raise ValueError("Edge offsets require milling input and a round active tip diameter")
+            if self.variable_overcut and self.slot_width is None and self.side_overcut is None:
+                self.side_overcut = 0.
             if (self.side_overcut is None) == (self.slot_width is None):
                 raise ValueError("Enter either radial overcut or a measured test-slot width")
             if self.slot_width is not None and self.slot_width < self.tip_diameter:

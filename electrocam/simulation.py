@@ -37,8 +37,6 @@ class Assembly:
         if cfg.edge_side != "off":
             from .contours import compensate
             self.moves, self.edges, self.report["compensation"] = compensate(self.moves, cfg)
-            self.report.update(powered=sum(m.powered for m in self.moves),
-                               travel=sum(not m.powered for m in self.moves))
         self.meshes = {}
         for role in ("stock", "tool", "mask", "sleeve"):
             try:
@@ -48,6 +46,17 @@ class Assembly:
                     self.meshes[role] = geo.demo(role)
             except Exception as err:
                 raise ValueError(f"Cannot import {role}. {err}") from err
+        self.plan = None
+        if cfg.variable_overcut or cfg.auto_z:
+            from .feedback import Plan
+            self.plan = Plan(cfg, self.moves, self.edges, self.report)
+            self.moves = self.plan.pilot
+        self.initialize()
+
+    def initialize(self):
+        cfg = self.cfg
+        self.report.update(powered=sum(m.powered for m in self.moves),
+                           travel=sum(not m.powered and m.mode != "cmd" for m in self.moves))
         path = np.array([cfg.start] + [m.end for m in self.moves])
         self.report["bounds"] = [path.min(axis=0).tolist(), path.max(axis=0).tolist()]
         self.anchor = np.rint(path[0]/cfg.pitch).astype(int)
@@ -151,7 +160,10 @@ class Assembly:
             material = np.zeros(self.grid.shape, bool)
             material[tuple(points.T)] = True
             voxels[role] = geo.packed(self.grid.surface(material), self.anchor*self.cfg.pitch)
-        return dict(kind="preview", edges=self.edges, program=self.report, rapid=self.cfg.rapid, voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
+        pilot_path = []
+        if self.plan and self.plan.stats["stage"] == "corrected":
+            pilot_path = [list(self.cfg.start), *(m.end.tolist() for m in self.plan.pilot)]
+        return dict(kind="preview", edges=self.edges, pilot_path=pilot_path, program=self.report, rapid=self.cfg.rapid, voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
                     gap=self.worst, volume=None if self.window else self.initial*self.cfg.pitch**3,
                     window=self.window_info(),
                     export_shape=self.window.export_grid.shape if self.window else self.grid.shape,
@@ -256,6 +268,16 @@ class Assembly:
         return feed, data
 
     def run(self, cancelled=lambda: False):
+        if self.plan:
+            try:
+                yield from self.forward(cancelled, pilot=True)
+            except ValueError as error:
+                raise ValueError(f"Initial compensation pass failed. {error}") from error
+            self.moves = self.plan.corrected()
+            self.initialize()
+        yield from self.forward(cancelled, pilot=False)
+
+    def forward(self, cancelled, pilot):
         p = self.cfg.pitch
         out = ["(ElectroCAM - simulation only - independently verify before use)",
                "(Start XYZ mm " + " ".join(f"{x:.8f}" for x in self.cfg.start) + ")",
@@ -266,11 +288,14 @@ class Assembly:
         enabled = False
         if milling:
             out.append("M5")
-        yield self.preview()
+        if not pilot:
+            yield self.preview()
         count, next_frame = 0, 0.
-        for m in self.moves:
+        for index, m in enumerate(self.moves, 1):
             if m.mode == "cmd":
                 out.append(m.command)
+                continue
+            if self.plan and m.mode != "G4" and not m.powered and np.array_equal(self.position, m.end):
                 continue
             while True:
                 if cancelled():
@@ -285,6 +310,11 @@ class Assembly:
                     amps, peak, residual, cells = data
                 except ValueError as error:
                     raise ValueError(f"Line {m.line}: {error}") from error
+                if pilot:
+                    yield dict(kind="planning", progress=self.distance/self.total)
+                    if np.array_equal(self.position, m.end):
+                        break
+                    continue
                 if milling and m.powered != enabled:
                     enabled = m.powered
                     out.append("M3" if enabled else "M5")
@@ -300,6 +330,13 @@ class Assembly:
                            peak=peak, residual=residual, active=cells, solves=self.solves,
                            removed=self.removed_volume(),
                            progress=self.distance/self.total if self.total else 1.)
+                if self.plan:
+                    a,b = self.plan.points[index-1:index+1]
+                    span = np.linalg.norm(b-a)
+                    t = 1-np.linalg.norm(b-end)/span if span else 1.
+                    da = a-self.plan.nominal[index-1]
+                    db = b-self.plan.nominal[index]
+                    row["adjustment"] = (da*(1-t)+db*t).tolist()
                 if self.distance >= next_frame and self.frame_bytes < 24_000_000:
                     row["mesh"] = geo.packed(self.grid.surface(self.fill, allow_empty=bool(self.window)))
                     row["window"] = self.window_info()
@@ -308,6 +345,10 @@ class Assembly:
                 yield row
                 if np.array_equal(self.position, m.end):
                     break
+            if self.plan and index in self.plan.sections:
+                self.plan.measure(self, index, pilot)
+        if pilot:
+            return
         if self.window:
             yield dict(kind="rebuild")
             surface = self.window.final_surface(self.fill)
@@ -320,5 +361,6 @@ class Assembly:
             out.append("M30")
         mesh = geo.closed(surface, limit=2_000_000)
         preview = display_mesh(mesh)
-        yield dict(kind="done", code="\n".join(out)+"\n", mesh=geo.packed(preview),
+        floor_error = self.plan.max_error if self.cfg.auto_z else None
+        yield dict(kind="done", floor_error=floor_error, code="\n".join(out)+"\n", mesh=geo.packed(preview),
                    simplified=preview is not mesh, stl=geo.stl(mesh))

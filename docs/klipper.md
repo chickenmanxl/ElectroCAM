@@ -49,8 +49,40 @@ Try **G-code → Edge sample → Update preview** on the default assembly. Selec
 - Use one side and one calibration per file. Each continuous run of powered XY motion must be a simple, constant-Z contour. Use separate vertical plunges and retracts and a distinct rapid between profiles. Step-down passes are supported. Inside and outside require closed loops and work in either direction. A dwell breaks an XY run. Avoid mid-contour stops and powered links.
 - The importer linearizes arcs, intersects inside offset lines and rounds outside turns with short segments. It rejects self-crossings, collapsing edges, conflicting entry positions and unsupported powered ramps. An isolated powered plunge has no defined wall. The checks apply to each contour separately. Verify neighboring features, open ends and fixtures yourself.
 - Entry and retract XY follow the shifted contour, keeping vertical moves vertical. If the start is already over the first nominal point, ElectroCAM can add a rapid at the starting Z. Start at a verified clearance height and inspect the approach. The preview, travel limits, gap checks, simulation and exports use the shifted path.
-- The correction is constant along the cut. It cannot predict local overcut from the field solution, guarantee the final dimension, compensate taper or adjust floor depth. Recalibrate when conditions change. The entered diameter is independent of the imported CAD. Match the tip and local origin to the loaded electrode.
-- API callers use `dialect: "mill"`, `edge_side` (`off`, `inside`, `outside`, `left`, `right`), `tip_diameter` and exactly one of `side_overcut` or `slot_width` for an offset. Preview returns nominal `edges`, the shifted `path` and `program.compensation`.
+- The default offset is constant. Enable the options below to vary it or adjust floor depth. Recalibrate when conditions change. The entered diameter is independent of the imported CAD. Match the tip and local origin to the loaded electrode.
+- API callers use `dialect: "mill"`, `edge_side` (`off`, `inside`, `outside`, `left`, `right`), `tip_diameter` and exactly one of `side_overcut` or `slot_width` for a fixed offset. Preview returns nominal `edges`, the shifted `path` and `program.compensation`.
+
+### Variable overcut and automatic Z
+
+These are independent options under **G-code → Milling CAM**. Use the local origin at the center of a flat active tip with its lowest face at local Z zero. Positive Z must point away from the work. Use a level XY pass, a separate vertical approach at the start of each pass, and a vertical retract before travel. Verify the original work zero and the target floor against the stock model.
+
+| Control | Meaning |
+| --- | --- |
+| Variable overcut from simulation | Choose an edge side and enter the active diameter. Use the measured overcut or slot width for the initial estimate. A blank radial overcut starts at the tool radius alone. |
+| Wall measurement depth | Vertical removal below the original surface where the wall is evaluated, in mm. Leave blank for half the local simulated center depth. Enter a fixed depth to compare all samples at the same removal depth. |
+| Automatic Z | The input cutting Z becomes the desired floor. The controller adds a spatially varying positive lift. Leave off for an existing cathode-height program. Can be used alone with tool-center XY. |
+| Max change from initial offset | Maximum additional XY displacement and maximum change in Z lift, each in mm. Default 0.25. This excludes the initial tool radius, calibrated overcut and initial Z lift. |
+
+**Worked example.** Restore the default assembly and process. Click **Try variable XY + Z sample**, then **Update preview**. The [sample file](../electrocam/static/field-example.nc) follows a straight wall with two feed rates. Its Z−0.15 means a floor 0.15 mm below the stock top. With a target gap of 0.80 mm, the first simulated tip height is Z+0.65 mm. The original 1.90 mm tip and 2.20 mm slot give a starting XY offset of 1.10 mm.
+
+Click **Run simulation**. The default bath test at 0.25 mm pitch gave a maximum sampled floor error of about 0.202 mm initially and 0.127 mm on the revised cut. The requested side overcut varied from about 0.019 to 0.400 mm, with some corrections reaching the limit. This coarse example demonstrates the workflow. It does not establish dimensional accuracy. Repeat at finer pitch and compare against a measured coupon.
+
+**What the solver does**
+
+1. Split each powered level pass into stations at most one voxel pitch apart. Simulate the initial offset path using the same voltage, masks, feed planner, field solve, passivation and fractional Faraday removal as a normal job. The trial includes the preceding passes and vertical approaches.
+2. At the end of each pass, estimate the top of the remaining stock from the highest occupied voxel in each column. Treat the fraction left in that cell as a vertical height and interpolate between adjacent columns. The difference from the original stock height is the cumulative removal depth. In moving-window mode this reads the saved edits in the work frame, including points the tool has left behind.
+3. For XY, sample the depth from the active radius outward toward the nominal wall, at intervals up to half a pitch. Interpolate the first crossing below the chosen depth. The predicted side overcut is the crossing distance from the center minus the tip radius, bounded below by zero. A wider cut moves the center farther from the wall. At a corner the probe follows the angle bisector.
+4. For Z, start with the target gap as the lift. Add the requested floor Z minus the predicted floor Z. A floor that is too deep raises the tip. A shallow cut lowers it. Smooth neighboring corrections along the pass, wrap closed contours and limit the change per station. The lift stays at or above the minimum gap. The actual swept gap still needs an independent check.
+5. Discard trial erosion and restart with untouched stock. Recompute bounds, clearance, feeds, field and removal on the revised path. Only this second simulation supplies playback, Klipper, generic NC, CSV and STL. The initial pass adds compute time but no machine time. Both solves share the job timeout.
+
+**How to read the result**
+
+- In XY and XZ views compare the amber dashed starting path, pink dashed nominal edge and colored revised motion. The import report gives the side overcut and Z lift ranges. The maximum absolute floor error compares center-path samples at the end of each pass, before any later passes. A later cut can affect the same material again.
+- A limit warning means some adjustments were bounded. A shallow sample means the initial center cut did not reach the specified wall measurement depth. Missing wall samples retain their initial offset. Check the depth and stock coverage before increasing the limit. Where consecutive passes share a vertical link, its XY stays at the calibrated location.
+- The segment CSV adds `delta_x_mm` and `delta_y_mm` relative to the initial offset centerline, and `z_lift_mm` relative to the posted path. The XYZ columns are the actual revised work coordinates. Klipper translation is applied only at export.
+- There is one update. Local removal changes with the revised feed, neighboring passes, gap and tool position. A larger residual is possible. This approximation assumes a top-accessible surface. Avoid undercuts, through-cuts, taper compensation and openings beneath the tool. Inspect the mesh and compare at finer resolution. No real-time machine feedback is used.
+- Reversed vertical moves, collapsed edges, a raised powered path above the work-Z ceiling, unsupported plunges, missing floor support, no measurable removal under a pass or a failed clearance check can stop the job. Check the source heights and use smaller depth steps if the initial path cannot be simulated. Verify the initial rapid and all revised limits.
+- For HTTP jobs use `variable_overcut` and `auto_z` (booleans), `wall_depth` (mm or null) and `correction_limit` (mm). A run emits `planning` progress first, then the revised `preview` with `program.feedback` and `pilot_path`, followed by `step` records with `adjustment`. The final `done.floor_error` is in mm when automatic Z is active.
 
 ### How spindle intent becomes simulated power
 

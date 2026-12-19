@@ -10,6 +10,8 @@ function edgeSettings(){
   const value=$('measurement').valueAsNumber
   const key=$('calibration').value
   if(!(tip_diameter>0))throw Error('Enter a positive diameter for a centered round tip.')
+  if($('variableOvercut').checked&&key==='side_overcut'&&$('measurement').value===''&&
+     !$('measurement').validity.badInput)return {edge_side,tip_diameter,side_overcut:0}
   if(!(value>=0))throw Error('Enter the measured width or radial overcut.')
   if(key==='slot_width'&&value<tip_diameter)throw Error('Slot width must be at least the tip diameter.')
   return {edge_side,tip_diameter,[key]:value}
@@ -21,14 +23,19 @@ function describeOffset(overcut,distance){
 
 function updateEdge(){
   const off=$('edgeSide').value==='off'
+  const variable=!off&&$('variableOvercut').checked
+  $('wallOptions').hidden=!variable
+  $('floorHelp').hidden=!$('autoZ').checked
+  $('feedbackOptions').hidden=!variable&&!$('autoZ').checked
   $('edgeOptions').hidden=off
   if(off)return
+  $('measurement').placeholder=variable&&$('calibration').value==='side_overcut'?'Start at 0 if blank':''
   $('measurementLabel').textContent=$('calibration').value==='slot_width'?'Slot width [mm]':'Overcut per side [mm]'
   try{
     const cfg=edgeSettings()
     const radius=cfg.tip_diameter/2
     const overcut=cfg.side_overcut??(cfg.slot_width/2-radius)
-    $('edgeSummary').textContent=describeOffset(overcut,radius+overcut)
+    $('edgeSummary').textContent=(variable?'Initial · ':'')+describeOffset(overcut,radius+overcut)
   }catch(error){
     $('edgeSummary').textContent=error.message
   }
@@ -45,28 +52,61 @@ export function readImportOptions(){
   for(const id of ['powerZ','retractZ']){
     if(!$(id).checkValidity())throw Error('Enter a valid height in millimeters.')
   }
-  return {dialect,...edgeSettings(),power_z:$('powerZ').value===''?null:+$('powerZ').value,
+  const variable_overcut=$('edgeSide').value!=='off'&&$('variableOvercut').checked
+  const auto_z=$('autoZ').checked
+  const feedback={variable_overcut,auto_z}
+  if(variable_overcut||auto_z){
+    feedback.correction_limit=$('correctionLimit').valueAsNumber
+    if(!(feedback.correction_limit>0&&feedback.correction_limit<=100))
+      throw Error('Enter a positive correction limit up to 100 mm.')
+    if(variable_overcut){
+      const depth=$('wallDepth')
+      if(!depth.checkValidity()||(depth.value!==''&&!(depth.valueAsNumber>0)))
+        throw Error('Enter a positive wall depth or leave it blank for half depth.')
+      if(depth.value!=='')feedback.wall_depth=depth.valueAsNumber
+    }
+  }
+  return {dialect,...edgeSettings(),...feedback,power_z:$('powerZ').value===''?null:+$('powerZ').value,
           retract_z:$('retractZ').value===''?null:+$('retractZ').value,
           dwell_ms:$('dwellUnit').value==='ms',power_dwell:$('powerDwell').checked}
 }
 
-export function showReport(job){
+export function showReport(job,result=null){
   const p=job.program
   const text=[
     p.units.join(' / ')+' · '+(p.wcs?'G'+p.wcs:'work frame')+(p.tool!==null?' · T'+p.tool:''),
     p.powered+' powered · '+p.travel+' unpowered blocks',
     p.explicit?'Power follows spindle commands':'No spindle commands · implicit power on feeds'
   ]
-  const c=p.compensation
+  const c=p.compensation, f=p.feedback
+  $('pilotKey').hidden=!job.pilot_path.length
   $('edgeKey').hidden=!c
   if(c){
-    text.push(c.contours+' contour(s) · '+c.side,describeOffset(c.overcut,c.distance))
+    text.push(c.contours+' contour(s) · '+c.side,(f?.xy?'Initial · ':'')+describeOffset(c.overcut,c.distance))
     if(c.added_approach)text.push('Added XY rapid at tool start Z. Verify clearance.')
+  }
+  if(f){
+    const range=a=>a.map(x=>Number(x.toFixed(4))).join(' to ')+' mm'
+    if(f.stage==='pilot'){
+      text.push('Initial path · run to solve corrections')
+      if(f.z)text.push('Starting Z lift '+f.lift+' mm')
+    }else{
+      text.push('Revised path · '+f.stations+' samples')
+      if(f.xy)text.push('Side overcut '+range(f.side_overcut))
+      if(f.z)text.push('Z lift '+range(f.z_lift))
+      if(f.clipped)text.push(f.clipped+' corrections reached a limit')
+      if(f.shallow)text.push(f.shallow+' initial samples shallower than the wall measurement depth')
+      if(f.missing)text.push(f.missing+' wall samples kept the initial offset')
+      if(result?.floor_error!=null){
+        text.push('Max floor error · initial '+f.initial_error.toFixed(4)+' mm · revised '+result.floor_error.toFixed(4)+' mm')
+        if(result.floor_error>f.initial_error)text.push('Floor error increased. Review before export.')
+      }
+    }
   }
   if(p.ignored.length)text.push('Source words removed: '+p.ignored.join(', '))
   if(p.retracts.length)text.push('Replaced retracts on lines '+p.retracts.join(', '))
   if(!p.powered)text.push('No dissolution requested. Check power state and height.')
-  $('report').classList.toggle('warn',!!p.retracts.length||!p.powered)
+  $('report').classList.toggle('warn',!!p.retracts.length||!p.powered||!!f?.clipped||!!f?.missing||!!f?.shallow||result?.floor_error>f?.initial_error)
   $('report').textContent=text.join('\n')
   $('report').hidden=false
 }

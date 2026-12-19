@@ -77,7 +77,7 @@
             <option value="right">Edge · right of travel</option>
           </select></label>
           <div id="edgeOptions" hidden>
-            <p class="hint">Fusion 2D Contour → Compensation Type → Off. Use flat passes without leads or ramps. Z stays unchanged.</p>
+            <p class="hint">Fusion 2D Contour → Compensation Type → Off. Use level passes without leads or ramps.</p>
             <label>Active tip diameter [mm]<input id="tipDiameter" type="number" step="any" min="0" required></label>
             <label>Overcut calibration<select id="calibration">
               <option value="side_overcut">Radial overcut per side</option>
@@ -85,6 +85,17 @@
             </select></label>
             <label><span id="measurementLabel"></span><input id="measurement" type="number" step="any" min="0" required></label>
             <p id="edgeSummary" class="hint" aria-live="polite"></p>
+            <label class="check"><input type="checkbox" id="variableOvercut">Variable overcut from simulation</label>
+            <div id="wallOptions" hidden>
+              <label>Wall measurement depth [mm]<input id="wallDepth" type="number" step="any" min="0" placeholder="Half local cut depth"></label>
+              <p class="hint">Depth below the original surface. The calibrated overcut sets the starting path.</p>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="autoZ">Automatic Z · posted Z is the floor</label>
+          <div id="feedbackOptions" hidden>
+            <p class="hint" id="floorHelp">Use the active tip as Z zero. Supply a vertical approach. The initial pass lifts the tip above the requested floor by the target gap.</p>
+            <label>Max change from initial offset [mm]<input type="number" id="correctionLimit" value="0.25" step="any" min="0" max="100"></label>
+            <p class="hint">Preview shows the initial path. Run measures dissolution, then simulates the revised path on fresh stock.</p>
           </div>
           <details id="extras">
             <summary>Power, retracts and dwell</summary>
@@ -99,6 +110,7 @@
         <p id="strictHelp" class="hint" hidden>XY arcs and G4 P in seconds. Turn power off with M5 before G0 when using explicit power commands.</p>
         <textarea id="code" spellcheck="false" aria-label="Source G-code"></textarea>
         <div class="fields samples"><button id="millExample">Milling sample</button><button id="edgeExample">Edge sample</button></div>
+        <button id="fieldExample">Try variable XY + Z sample</button>
         <div id="report" hidden></div>
         <button id="postSetup">Klipper setup and preview</button>
         <p class="hint">Klipper export defaults to motion only. For a powered job, select configured macros or digital outputs in the export dialog.</p>
@@ -128,7 +140,7 @@
         <button id="gridToggle" title="Floor grid" class="active"><i data-icon="grid"></i></button>
         <button id="pathToggle" title="Toolpath" class="active"><i data-icon="path"></i></button>
       </div>
-      <div id="legend"><div id="edgeKey" hidden>Nominal wall</div><span id="legendTitle">Programmed feed</span> <span class="units">mm/min</span><div class="gradient"></div><div id="ticks"></div></div>
+      <div id="legend"><div id="pilotKey" hidden>Initial path</div><div id="edgeKey" hidden>Nominal wall</div><span id="legendTitle">Programmed feed</span> <span class="units">mm/min</span><div class="gradient"></div><div id="ticks"></div></div>
       <div id="message" role="alert" hidden></div>
     </div>
     <div class="playback">

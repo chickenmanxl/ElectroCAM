@@ -15,6 +15,7 @@ class Move:
     powered: bool
     seconds: float = 0.0
     command: str = ""
+    xy_link: bool = False  # unpowered XY link before contour offset
 
 
 WORD = re.compile(r"([A-Z])\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))")
