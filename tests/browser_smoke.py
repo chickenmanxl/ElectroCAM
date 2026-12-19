@@ -48,7 +48,8 @@ with sync_playwright() as p:
     page.click("#export")
     page.click("#openPost")
     page.locator("#offset input").first.fill("10")
-    assert "Start   X6.5" in page.locator("#postSummary").inner_text()
+    summary = page.locator("#postSummary").inner_text()
+    assert summary.splitlines()[0].split() == ["Start", "X6.5", "Y-1.5", "Z1.2"], summary
     page.check("#checkLimits")
     assert page.locator("#downloadPost").is_disabled()
     page.uncheck("#checkLimits")
