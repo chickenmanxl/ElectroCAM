@@ -272,18 +272,29 @@ function display(index){
   const r=rows[index-1],pos=r?.end||job.start
   const path=rows.length?rows.map(r=>[r.end,r.feed,r.mode,r.powered]):job.path
   const max=path.reduce((value,p)=>Math.max(value,p[1]),.0001)
-  let keyframe=job
-  for(let i=index-1;i>=0;i--){
-    if(rows[i].mesh){keyframe=rows[i];break}
-  }
+  let surfaceIndex=index
+  while(surfaceIndex&&!rows[surfaceIndex-1].mesh)surfaceIndex--
+  const keyframe=rows[surfaceIndex-1]||job
   const final=!!result&&index===rows.length
   if(!controller||$('monitor').hidden||!index||final){
     view.frame(pos,keyframe.mesh,path,max,final?null:keyframe.window)
   }
-  $('scopeStatus').hidden=!job.window&&!result?.simplified
-  $('scopeStatus').textContent=final
-    ? (result.simplified?'Simplified display · STL at full pitch':'Full workpiece')
-    : (job.window?'Moving window · Cube toggles local / full view':'Full assembly')
+  const notes=[]
+  if(final){
+    if(result.simplified)notes.push('Simplified display · STL at full pitch')
+    else if(job.window)notes.push('Full workpiece')
+  }else if(job.window&&!$('voxelToggle').classList.contains('active')){
+    notes.push('Original stock · Select the cube to see local removal')
+  }else{
+    if(job.window)notes.push('Moving window')
+    if(index){
+      notes.push(surfaceIndex?'Stock at segment '+surfaceIndex:'Initial stock')
+      if(keyframe.simplified)notes.push('Simplified')
+      if(index>surfaceIndex)notes.push((r.removed-(keyframe.removed||0)).toFixed(4)+' mm³ removed since')
+    }
+  }
+  $('scopeStatus').hidden=!notes.length
+  $('scopeStatus').textContent=notes.join(' · ')
   $('gap').textContent=(r?.minimum??job.gap).toFixed(3)
   $('gap').style.color=(r?.minimum??job.gap)<+fields.minimum.value?'#ff9377':''
   $('amps').textContent=r?r.amps.toFixed(2):'—'
@@ -330,7 +341,7 @@ function accept(data,replay){
   }else if(data.kind==='step'){
     rows.push(data)
     if(replay)return
-    if(performance.now()-lastDraw>120){
+    if(data.mesh||performance.now()-lastDraw>120){
       display(rows.length);lastDraw=performance.now()
     }
     status((job.program.feedback?'Checking revised path · 2/2 · ':'Simulating · ')+Math.floor(data.progress*100)+'%')
@@ -434,6 +445,7 @@ async function execute(task,replay=null){
   }catch(err){
     controller.abort()
     result=null;token=null;$('export').disabled=true;$('output').hidden=true
+    if(job&&rows.length)display(rows.length)
     fail(err)
   }
   finally{
@@ -453,6 +465,7 @@ function switchView(showStatus){
 }
 $('showStatus').onclick=()=>switchView(true)
 $('show3d').onclick=()=>switchView(false)
+$('voxelToggle').addEventListener('click',()=>{if(job?.window)display(current)})
 $('run').onclick=()=>controller?controller.abort():execute('run')
 $('preview').onclick=()=>execute('preview')
 function pause(){clearInterval(timer);timer=null;$('play').innerHTML=icon('play')}

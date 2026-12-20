@@ -36,6 +36,7 @@ with sync_playwright() as p:
     page.get_by_text("Preview ready", exact=True).wait_for()
     assert page.locator("#voxelToggle").get_attribute("aria-pressed") == "true"
     page.click("#voxelToggle")
+    assert "Original stock" in page.inner_text("#scopeStatus")
     page.click("#voxelToggle")
     page.click("#showStatus")
     page.click("#run")
@@ -51,6 +52,8 @@ with sync_playwright() as p:
     text = log.value.path().read_text()
     assert text.index("segment 1") < text.index("segment 2") < text.rindex("Run finished")
     assert "CG iterations" in text and "swept gap" in text and "film radius 2.5" in text
+    assert "mm³ this segment" in text and "mm³ total" in text
+    assert "jet center X-3.500" in text and "jet center X-3.400" in text
     page.click("#expandLog")
     page.wait_for_function("() => {const e=document.querySelector('#events');return e.scrollHeight-e.clientHeight-e.scrollTop<2}")
     page.locator("#events").press("Home")
@@ -58,6 +61,10 @@ with sync_playwright() as p:
     page.click("#followLog")
     page.click("#expandLog")
     page.click("#show3d")
+    page.locator("#slider").evaluate("el => {el.value=1; el.dispatchEvent(new Event('input'))}")
+    assert "Stock at segment 1" in page.inner_text("#scopeStatus")
+    page.locator("#slider").evaluate("el => {el.value=el.max; el.dispatchEvent(new Event('input'))}")
+    assert "Full workpiece" in page.inner_text("#scopeStatus")
     page.click("#export")
     with page.expect_download() as event:
         page.click("#stl")

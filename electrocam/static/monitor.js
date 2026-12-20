@@ -23,7 +23,7 @@ function budget(title,n,max){
 export function createMonitor(save){
   let task,replay,limits,wall,peak,pass,segment,solves,line,field,length,percent,lastRefresh
   const log=$('events'),history=[]
-  let follow=true,scrollFrame,resourceStamp=0,rapid=0,previousSolves=0,previousRetries=0
+  let follow=true,scrollFrame,resourceStamp=0,rapid=0,previousSolves=0,previousRetries=0,previousVolume=0
   function track(value){
     follow=value
     $('followLog').setAttribute('aria-pressed',String(value))
@@ -100,7 +100,11 @@ export function createMonitor(save){
       if(d.mode!=='G4')msg+=' · '+fixed(d.mode==='G0'?rapid:d.feed)+' mm/min'
       if(d.mode==='G1'&&d.programmed!=null&&d.programmed!==d.feed)msg+=' (programmed '+fixed(d.programmed)+')'
       msg+='\nMotion '+fixed(d.seconds)+' s · elapsed '+fixed(d.elapsed)+' s · swept gap '+fixed(d.gap,5)+
-        ' mm · minimum '+fixed(d.minimum,5)+' mm · removed '+fixed(d.removed,6)+' mm³'
+        ' mm · minimum '+fixed(d.minimum,5)+' mm'
+      msg+='\nRemoved '+fixed(d.removed-previousVolume,6)+' mm³ this segment · '+fixed(d.removed,6)+' mm³ total'
+      previousVolume=d.removed
+      if(d.mesh)msg+=' · stock updated'+(d.simplified?' (simplified)':'')
+      if(d.frame_skipped)msg+=' · surface too complex for preview, retaining previous stock view'
       if(d.powered)msg+='\nMean '+fixed(d.amps,5)+' A · peak '+fixed(d.peak,4)+' A/cm² · max residual '+
         d.residual.toExponential(2)+' · '+fmt(d.active)+' active cells'
       if(d.adjustment)msg+='\nCorrection [mm] · '+d.adjustment.map((v,i)=>'XYZ'[i]+' '+fixed(v,5)).join(' · ')
@@ -110,6 +114,7 @@ export function createMonitor(save){
       ' field cache hits · '+fmt(d.reused)+' unchanged windows · '+fmt(d.queries)+' gap queries'
     if(d.powered&&f?.threads)msg+='\nLast field · '+f.threads+' threads · '+f.iterations+' CG iterations'+
       (f.duration==null?'':' · '+fixed(f.duration*1000,1)+' ms · '+fmt(f.dissolving)+' dissolving cells')
+    if(d.powered&&f?.jet)msg+=' · jet center X'+fixed(f.jet[0])+' Y'+fixed(f.jet[1])+' mm'
     if(d.timing)msg+='\nPass time [s] · '+Object.entries(d.timing).map(([k,v])=>k+' '+fixed(v)).join(' · ')
     event(msg)
   }
@@ -128,7 +133,7 @@ export function createMonitor(save){
     replay=false
     log.replaceChildren()
     history.length=0;track(true)
-    previousSolves=previousRetries=rapid=resourceStamp=0
+    previousSolves=previousRetries=previousVolume=rapid=resourceStamp=0
     $('logDownload').disabled=true
     put('phase','Waiting for a job')
     for(const id of ['solverStats','modelStats','pathInfo','engine','pitch','percent'])put(id,'')
@@ -208,7 +213,7 @@ export function createMonitor(save){
       case 'preview':
         if(task==='preview'||pass===1)configuration(d)
         rapid=d.rapid
-        previousSolves=previousRetries=0
+        previousSolves=previousRetries=previousVolume=0
         model(d)
         if(d.program.feedback?.stage==='corrected'){
           const f=d.program.feedback

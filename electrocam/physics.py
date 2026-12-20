@@ -101,16 +101,37 @@ def electrolyte(grid, stock, tool, blocked, pos, cfg):
     free = ~(stock | tool | blocked)
     if cfg.domain == "bath":
         return free
-    if not stock.any():
+    z = np.flatnonzero(stock.any(axis=(0, 1)))
+    if not z.size:
         return np.zeros_like(stock)
     p = grid.pitch
-    film = (ndimage.distance_transform_edt(~stock)*p <= cfg.thickness
-            if cfg.domain == "film" or cfg.film_spread != 0 else False)
+    # Film can reach only so far above/below the stock. For a jet, retain
+    # a halo of one film thickness around its footprint so the nearest stock
+    # may still lie outside the wetted area (e.g. beside a vertical wall).
+    reach = int(min(max(stock.shape), np.ceil(cfg.thickness/p)))
+    slab = slice(max(0, z[0]-reach), z[-1]+reach+1)
     if cfg.domain == "film":
-        return free & film
-    x, y = [(grid.origin[i]+np.arange(grid.shape[i])*p-pos[i]) for i in (0, 1)]
-    r2 = x[:, None, None]**2 + y[None, :, None]**2
-    return free & ((r2 <= cfg.radius**2) | (film & (r2 <= cfg.film_radius**2)))
+        wet = np.zeros_like(stock)
+        wet[:, :, slab] = ndimage.distance_transform_edt(~stock[:, :, slab])*p <= cfg.thickness
+        return free & wet
+    x, y = [grid.origin[i]+np.arange(grid.shape[i])*p-pos[i] for i in (0, 1)]
+    r2 = x[:, None]**2 + y[None, :]**2
+    wet = free & (r2 <= cfg.radius**2)[:, :, None]
+    if cfg.film_spread == 0:
+        return wet
+    rim = (r2 <= cfg.film_radius**2) & (r2 > cfg.radius**2)
+    if not rim.any():
+        return wet
+
+    def expand(indices):
+        return slice(max(0, indices[0]-reach), indices[-1]+reach+1)
+
+    xy = tuple(expand(np.flatnonzero(rim.any(axis=i))) for i in (1, 0))
+    region = (*xy, slab)
+    if stock[region].any():
+        film = ndimage.distance_transform_edt(~stock[region])*p <= cfg.thickness
+        wet[region] |= free[region] & film & rim[xy][:, :, None]
+    return wet
 
 
 def solve(stock, tool, wet, cfg, previous=None):

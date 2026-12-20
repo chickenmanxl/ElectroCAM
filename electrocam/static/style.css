@@ -66,8 +66,8 @@ dialog p{color:#c5d3df}dialog::backdrop{background:#03070ba8}
 @media(max-height:620px) and (min-width:801px){main{min-height:575px}}
 #padding{margin-top:13px;grid-template-columns:1fr}
 #cost{border-left:2px solid var(--teal);margin-top:12px;padding-left:10px;color:#bfd6df;font:12px/1.6 var(--mono)}
-#scopeStatus{position:absolute;top:56px;left:21px;max-width:65%;color:#d3e4ef;font-size:12px;background:#111920dd;border-radius:5px;padding:7px 10px;pointer-events:none}
-#stage:has(#message:not([hidden])) #scopeStatus{display:none}
+#scopeStatus{position:absolute;top:14px;left:16px;max-width:calc(100% - 108px);line-height:1.45;color:#d3e4ef;font-size:12px;background:#111920dd;border-radius:5px;padding:7px 10px;pointer-events:none}
+#stage:has(#message:not([hidden])) #scopeStatus{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #program details{margin:12px 0;color:#c1d3e1;font-size:13px}
 #program summary{cursor:pointer;color:var(--teal);line-height:1.5}
 #extras label,#post h3,#post .check,#post #limits>div,#limits{margin-top:12px}

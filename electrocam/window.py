@@ -102,15 +102,44 @@ class StockWindow:
         return grid.surface(self.read(grid, final=True))
 
 
-def display_mesh(mesh):
-    """Bound the browser preview cost. The downloadable STL stays at full pitch."""
-    if mesh.GetNumberOfPolys() < 240_000:
-        return mesh
+def cluster(mesh, divisions):
     import vtk
     simple = vtk.vtkQuadricClustering()
     simple.SetInputData(mesh)
     size = np.ptp(geo.bounds(mesh), axis=0)
-    simple.SetNumberOfDivisions(*np.maximum(2, np.ceil(140*size/size.max()).astype(int)))
+    simple.SetNumberOfDivisions(*np.maximum(2, np.ceil(divisions*size/size.max()).astype(int)))
     simple.AutoAdjustNumberOfDivisionsOff()
     simple.Update()
-    return simple.GetOutput() if simple.GetOutput().GetNumberOfPolys() else mesh
+    return simple.GetOutput()
+
+
+def display_mesh(mesh):
+    """Bound the browser preview cost. The downloadable STL stays at full pitch."""
+    if mesh.GetNumberOfPolys() < 240_000:
+        return mesh
+    simple = cluster(mesh, 140)
+    return simple if simple.GetNumberOfPolys() else mesh
+
+
+def playback_mesh(mesh, budget):
+    """Fit one snapshot, preserving the budget for later motion."""
+    # Each triangle needs at least 16 encoded bytes of indices. Check the
+    # actual size too, as sharp edges split vertices during normal generation.
+    if mesh.GetNumberOfPolys()*16 <= budget:
+        data = geo.packed(mesh)
+        if sum(map(len, data)) <= budget:
+            return data, False
+    # Estimate four triangles per bin of the largest projected face,
+    # at 16 bytes for indices and about 8 for shared positions per triangle.
+    divisions = min(140, int(np.sqrt(budget/(4*24))))
+    while divisions >= 2:
+        simple = cluster(mesh, divisions)
+        if not simple.GetNumberOfPolys():
+            break
+        data = geo.packed(simple)
+        size = sum(map(len, data))
+        if size <= budget:
+            return data, True
+        divisions = int(divisions*.95*np.sqrt(budget/size))
+    # Never turn an unrepresentable surface into a completely empty stock.
+    return None, False

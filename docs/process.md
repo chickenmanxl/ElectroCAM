@@ -51,7 +51,7 @@ Choose **Assembly → Target segment length [mm]**. New web jobs start at 1 mm. 
 
 ## Jet and film dimensions
 
-The jet is a vertical cylinder around the **tool datum**, independent of the cathode and sleeve shape. For the Ø2 mm cylinder, a jet radius of 1.5 mm reaches 0.5 mm past the tool surface. With 0.75 mm film spread, the outer wetted radius is 2.25 mm from the axis. Film depth controls how far from the metal surface this additional liquid extends. Solid cells, masks and sleeves still exclude liquid.
+The jet is a vertical cylinder around the **tool datum**, independent of the cathode and sleeve shape. The jet and outer film footprint follow the grid-snapped tool XY throughout the cut. The film distance search includes nearby stock outside the footprint, so side walls still count toward film depth. For the Ø2 mm cylinder, a jet radius of 1.5 mm reaches 0.5 mm past the tool surface. With 0.75 mm film spread, the outer wetted radius is 2.25 mm from the axis. Film depth controls how far from the metal surface this additional liquid extends. Solid cells, masks and sleeves still exclude liquid.
 
 The optional `film_spread` setting is in mm. Zero confines liquid to the jet footprint. Blank or null adds one jet radius, preserving the previous automatic spread. This is a geometric wetting estimate. The model does not solve fluid flow. In window mode the grid can clip the specified footprint, so compare runs at larger margins.
 

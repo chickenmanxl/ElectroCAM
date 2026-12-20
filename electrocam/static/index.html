@@ -302,7 +302,7 @@
 <dialog id="guide">
   <h2>Setting up an ECM job</h2>
   <p>Click a model to replace it. Use millimeters and align your workpiece and fixed mask to the same origin. The local cathode origin follows XYZ. A sleeve travels with it. Insulators block current and count toward clearance.</p>
-  <p>Use the cube button in the viewport to compare voxel surfaces with the imported solids. Missing features require finer resolution. During playback the workpiece follows the simulated surface.</p>
+  <p>Use the cube button in the viewport to compare voxel surfaces with the imported solids. Missing features require finer resolution. During playback the tool moves every segment. The stock label identifies the last sampled surface and any additional removal. Status shows removal per segment and the last jet center.</p>
   <p>For large parts, select Moving tool window. The cube switches between the local voxel surface and the original assembly with a dashed window outline. The final STL includes the full workpiece. Increase the margin and repeat to check sensitivity to truncated current paths.</p>
   <p>Enter the actual starting XYZ. Set the voxel pitch smaller than your minimum gap and resolve thin features with multiple cells. Check the preview, then run and inspect the full path. Orange or red warnings block export.</p>
   <p>For Fusion, use a three-axis Grbl post with Clearance Height retracts. Open the file under G-code, verify the import summary and choose Export → Klipper after the simulation. Use motion only with power physically isolated for initial checks.</p>

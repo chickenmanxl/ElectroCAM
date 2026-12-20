@@ -32,6 +32,9 @@ Open **Status → Expand** for a larger terminal view. New lines appear at the b
 
 - The opening entries describe each model, grid, process, target spacing and resource limits. During long calculations the worker reports the current operation, source line, CPU and memory.
 - Each output segment records its source line, endpoint, length, power, feed or dwell, simulated time, conservative gap, removal and electrical statistics. Correction vectors appear on the revised pass. Counts marked with a plus sign are new field solves for this segment. A cache hit reuses a field, including the common lookup between feed planning and integration.
+- **Removed** gives the volume lost during this segment and the cumulative total for this pass. Use the difference between successive `removed_mm3` values in the segment CSV for the same check. Current can flow below the dissolution threshold, so check removal as well as amps.
+- **Last field** shows how many stock cells had a nonzero dissolution rate. In jet mode it also reports the center used for the last field in that segment, in work coordinates. The solver samples during motion and snaps to the grid. A 0.025 mm move at 0.05 mm pitch can share a center with adjacent moves.
+- **Stock updated** identifies a new playback surface. The 3D view labels its segment and any extra volume removed since then. For example, a 19.4 mm path at 0.05 mm pitch targets a snapshot about every 0.40 mm, at the next eligible segment. This can take many solves. In moving window mode use the cube to view the local cut. The overview shows the original assembly until the full stock is rebuilt.
 - **Pass time [s]** reports cumulative measured time in clearance queries, field construction and solve, dissolution updates, window shifts and playback mesh extraction. Other costs include import, feed planning, output encoding and final mesh export. A segment can contain many internal samples even if the feed stays constant.
 
 ### Why CPU usage varies
@@ -58,7 +61,7 @@ The defaults are engineering budgets for a small shared installation. They are n
 
 At 0.1 mm, a 50 × 50 × 10 mm block has **25 million** unpadded stock cells. The example cathode with a 1.5 mm margin uses **215,784** local cells. Export uses **506 × 506 × 106 = 27,139,816** padded cells. Reducing the margin cannot fix an export overrun. At 0.05 mm the same stock alone has 200 million cells. Check available memory and triangle count before attempting a rebuild at that pitch.
 
-The request size (32 MiB), source size (500,000 characters), expanded program (10,000 blocks) and triangle limits (1 million per input, 2 million final) bound parsing, CAD import, meshing and transfer costs independently. These stay fixed. The 24 MB playback mesh budget limits intermediate surface snapshots. It leaves the erosion calculation and final STL resolution unchanged.
+The request size (32 MiB), source size (500,000 characters), expanded program (10,000 blocks) and triangle limits (1 million per input, 2 million final) bound parsing, CAD import, meshing and transfer costs independently. These stay fixed. The worker shares 24 MB across intermediate surfaces, spacing them by at least one voxel pitch or 1/48 of the path, whichever is larger. It simplifies oversized snapshots for display. Small surface details may be lost in playback. The erosion calculation and final STL keep the requested pitch. Previously saved runs retain their original snapshots. Rerun to generate missing frames.
 
 ## Tune the VM
 

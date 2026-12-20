@@ -10,7 +10,7 @@ from scipy.spatial import cKDTree
 from . import geometry as geo
 from .compute import LIMITS, MAX_THREADS
 from .gcode import parse
-from .window import StockWindow, display_mesh
+from .window import StockWindow, display_mesh, playback_mesh
 from .physics import electrolyte, erode, solve
 
 DEMO = """(ElectroCAM / serpentine pass)
@@ -23,6 +23,9 @@ G1 X-3.5 F14
 M5
 G0 Z1.5
 M30"""
+
+PLAYBACK_BYTES = 24_000_000
+PLAYBACK_INTERVALS = 48
 
 
 def shell(a):
@@ -127,7 +130,9 @@ class Assembly:
         self.total = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
         self.distance = self.elapsed = 0.
         self.worst = self.gap(path[0])
-        self.frame_bytes = 0
+        self.frame_spacing = max(cfg.pitch, self.total/PLAYBACK_INTERVALS)
+        # Reserve one share for each possible frame, including both endpoints.
+        self.frame_budget = PLAYBACK_BYTES // (1 + min(PLAYBACK_INTERVALS, math.ceil(self.total/cfg.pitch)))
 
     def recenter(self):
         # Only shift between committed segments. Failed feed trials must never
@@ -154,7 +159,7 @@ class Assembly:
 
     def removed_volume(self):
         prior = self.window.removed if self.window else 0.
-        return (prior + self.initial-self.fill.sum())*self.cfg.pitch**3
+        return (prior + (self.initial-self.fill.sum()))*self.cfg.pitch**3
 
     def gap(self, pos, nearest=False):
         started = perf_counter()
@@ -205,9 +210,14 @@ class Assembly:
 
     def field(self, pos):
         g, cfg = self.grid, self.cfg
-        shift = np.rint(pos/cfg.pitch).astype(int)-self.anchor
+        snapped = np.rint(pos/cfg.pitch).astype(int)
+        shift = snapped-self.anchor
+        center = snapped*cfg.pitch
         if self.cache is not None and np.array_equal(shift, self.cache[0]):
             self.hits += 1
+            # An identical local field can follow a moving window in world XY.
+            if cfg.domain == "jet":
+                self.last_field = dict(self.last_field, jet=center[:2].tolist())
             return self.cache[1]
         started = perf_counter()
         self.solves += 1
@@ -219,7 +229,7 @@ class Assembly:
             arr[tuple((points+shift).T)] = True
         stock = self.fill > 0
         self.activity = "Building electrolyte domain"
-        wet = electrolyte(g, stock, tool, blocked, (shift+self.anchor)*cfg.pitch, cfg)
+        wet = electrolyte(g, stock, tool, blocked, center, cfg)
         self.activity = f"Solving field {self.solves:,}"
         result = solve(stock & ~blocked, tool & ~blocked, wet, cfg, self.previous)
         duration = perf_counter()-started
@@ -227,6 +237,8 @@ class Assembly:
         self.last_field = dict(iterations=result.iterations, threads=result.threads,
                                duration=duration, dissolving=len(result.dissolving),
                                cells=result.cells, residual=result.residual)
+        if cfg.domain == "jet":
+            self.last_field["jet"] = center[:2].tolist()
         self.previous = result.potential
         self.cache = shift, result
         return result
@@ -371,15 +383,18 @@ class Assembly:
         yield from self.forward(cancelled, pilot=False)
 
     def frame(self, row):
-        if self.distance < self.next_frame or self.frame_bytes >= 24_000_000:
+        if self.distance < self.next_frame:
             return
         self.activity = "Extracting playback mesh"
         before = perf_counter()
-        row["mesh"] = geo.packed(self.grid.surface(self.fill, allow_empty=bool(self.window)))
-        row["window"] = self.window_info()
+        surface = self.grid.surface(self.fill, allow_empty=bool(self.window))
+        data, simplified = playback_mesh(surface, self.frame_budget)
+        if data is not None:
+            row.update(mesh=data, simplified=simplified, window=self.window_info())
+        else:
+            row["frame_skipped"] = True
         self.timing["mesh"] += perf_counter()-before
-        self.frame_bytes += sum(map(len, row["mesh"]))
-        self.next_frame = self.distance+max(self.cfg.pitch, self.total/48)
+        self.next_frame = self.distance+self.frame_spacing
 
     def checked_motion(self, move, cancelled, pilot, count):
         try:
