@@ -40,6 +40,13 @@ with sync_playwright() as p:
     ready = page.get_by_text("Preview ready", exact=True)
     ready.wait_for()
     if sys.argv[1] == "save":
+        page.click("#hostSettings")
+        page.fill('#hostFields [name="segments"]', "6543")
+        page.fill('#hostFields [name="threads"]', "1")
+        page.click("#hostSave")
+        page.locator("#hostMessage").filter(has_text="Saved on").wait_for()
+        page.click("#hostClose")
+        assert "up to 1" in page.inner_text("#threads")
         page.locator("#models input").first.set_input_files(
             {"name":"coupon.obj", "mimeType":"text/plain", "buffer":OBJ})
         page.click('[data-tab="process"]')
@@ -68,6 +75,13 @@ with sync_playwright() as p:
         saved(page,"Calibrated jet")
     else:
         page.click('[data-tab="process"]')
+        page.click("#hostSettings")
+        page.wait_for_function("!document.querySelector('#hostSave').disabled")
+        assert page.input_value('#hostFields [name="segments"]') == "6543"
+        page.click("#hostRestore")
+        page.click("#hostSave")
+        page.locator("#hostMessage").filter(has_text="Saved on").wait_for()
+        page.click("#hostClose")
         assert page.input_value("#domain") == "jet"
         assert page.locator("#wet input").nth(1).input_value() == "11"
         requests = []
@@ -84,6 +98,7 @@ with sync_playwright() as p:
         page.click("#showStatus")
         page.locator("#phase").filter(has_text="Recorded · Run finished").wait_for()
         assert "MiB" in page.inner_text("#peakRam")
+        assert "6,543" in page.inner_text("#solverStats")
         page.click("#show3d")
         page.click("#export")
         with page.expect_download() as mesh:

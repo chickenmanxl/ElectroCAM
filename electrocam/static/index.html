@@ -12,6 +12,7 @@
   <button id="projects" title="Projects, settings and calibrations" disabled><i data-icon="folder"></i><span>Projects</span></button>
   <div class="project"><span id="project">Serpentine pass</span></div>
   <div class="actions">
+    <button id="hostSettings" title="Host settings" aria-label="Host settings" disabled><i data-icon="tune"></i><span>Settings</span></button>
     <button id="reset" title="Restore sample project"><i data-icon="reset"></i><span>Load example</span></button>
     <div class="dropdown">
       <button id="export" disabled><i data-icon="download"></i>Export<i data-icon="chevron"></i></button>
@@ -182,6 +183,41 @@
     </div>
   </article>
 </main>
+<dialog id="hostDialog" aria-labelledby="hostTitle">
+  <form id="hostForm">
+    <div class="postHead">
+      <h2 id="hostTitle">Simulation limits</h2>
+      <button type="button" id="hostClose" aria-label="Close settings"><i data-icon="close"></i></button>
+    </div>
+    <p class="hint">Shared by everyone on this host. Changes apply to newly submitted jobs.</p>
+    <div id="hostSpecs"></div>
+    <fieldset id="hostFields" disabled>
+      <h3>Worker</h3>
+      <div class="fields">
+        <label>Maximum solver threads<input name="threads" type="number" required></label>
+        <label>Job time limit [s]<input name="timeout" type="number" required></label>
+      </div>
+      <p class="hint" id="threadNote"></p>
+      <label>Worker RAM cutoff [MiB]<input name="memory" type="number" placeholder="Off"></label>
+      <p class="hint" id="memoryNote">Optional. Stop the job if sampled worker RAM exceeds this value. Leave room for the web server and memory spikes. Docker sets the container limit separately.</p>
+      <hr>
+      <h3>Grid and toolpath</h3>
+      <div class="fields">
+        <label>Solve grid cells<input name="cells" type="number" required></label>
+        <label>Export grid cells<input name="export" type="number" required></label>
+        <label>Segments per pass<input name="segments" type="number" required></label>
+        <label>Field solves per pass<input name="solves" type="number" required></label>
+      </div>
+      <p id="capacitySummary"></p>
+      <p class="hint" id="gridNote">Increasing grid limits can exhaust RAM. Check a short cut through STL export before starting a large job.</p>
+    </fieldset>
+    <p id="hostMessage" role="status"></p>
+    <div class="fileActions">
+      <button id="hostRestore" type="button">Restore defaults</button>
+      <button id="hostSave" type="submit" class="primary">Save limits</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="library" aria-labelledby="libraryTitle">
   <div class="postHead"><h2 id="libraryTitle">Saved on this host</h2><button id="closeLibrary">Close</button></div>
   <nav id="libraryNav">

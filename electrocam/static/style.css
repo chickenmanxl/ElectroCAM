@@ -148,3 +148,20 @@ label.check input[type=checkbox]{width:15px;height:15px;padding:0;margin:0}
 #events time{color:var(--teal);flex:none}
 @container(max-width:650px){.readouts{grid-template-columns:repeat(2,minmax(0,1fr))}.monitorGrid{grid-template-columns:1fr}.readouts>div,.monitorGrid>div{padding:12px}}
 @media(max-width:600px){#views{padding:0 9px;gap:8px}#views .badge{font-size:10.5px}#views button{font-size:12px}}
+
+#hostSettings{background:none;border-color:transparent;color:#b7c8d8}
+#hostSettings:hover{background:#222c37}
+#hostDialog{width:530px;max-width:95vw;max-height:94dvh;overflow:auto}
+#hostClose{background:none;border:0;padding:4px;height:28px}
+#hostFields{border:0;margin:0;padding:0;min-width:0}
+#hostFields input{font-family:var(--mono);font-size:14px}
+#hostFields>label{margin-top:12px}
+#hostSpecs{background:#0f1922;color:#b9d7df;padding:10px 12px;border-radius:6px;font-size:12px;margin:14px 0}
+#hostSpecs:empty,#hostMessage:empty{display:none}
+#capacitySummary{font-size:12px;margin:10px 0 0;color:var(--teal)}
+@media(max-height:820px){#hostDialog{padding:16px 20px}#hostFields h3{margin-bottom:6px}#hostFields hr{margin:10px 0}#hostSpecs{margin:8px 0}#hostFields .hint{margin-top:6px}}
+#hostMessage{font-size:13px;color:var(--teal);margin:12px 0 0}
+#hostMessage.warn{color:#ffbe88}
+#hostDialog .fileActions{justify-content:space-between}
+@media(max-width:1030px){#hostSettings span{display:none}#hostSettings{padding:0 7px}}
+@media(max-width:430px){#hostSettings i{display:inline-flex}#projects{padding:0 4px}.actions #hostSettings{padding:0 3px}#hostDialog{padding:16px}#hostDialog button{padding:0 8px}}

@@ -108,10 +108,10 @@ In nano, save with **Ctrl+O**, **Enter**, then exit with **Ctrl+X**. Keep `.env`
 | --- | --- |
 | `ELECTROCAM_BIND` | A VM address publishes on that address. The supplied default `0.0.0.0` publishes on all IPv4 interfaces. Use `127.0.0.1` for a proxy on the same VM or an SSH tunnel. |
 | `ELECTROCAM_PORT` | Change to an unused host port such as `8090` if 8080 is occupied. Use that port in the browser, firewall and Twingate. The container still uses 8080 internally. |
-| `ELECTROCAM_PASSWORD` | Empty allows anyone with network access to read, change or delete all projects. A nonempty value enables a shared HTTP Basic login with username `electrocam`. Use HTTPS for credentials. |
+| `ELECTROCAM_PASSWORD` | Empty allows anyone with network access to change shared limits and read, change or delete all projects. A nonempty value enables a shared HTTP Basic login with username `electrocam`. Use HTTPS for credentials. |
 | `ELECTROCAM_TIMEOUT_SECONDS` | Time available for each job. Both passes of a compensated simulation share this budget. For two hours use `7200`. |
 
-For the first run, leave **Field solver threads** on **Auto**. The container uses up to four threads by default. Open **Status** alongside **3D preview** to check CPU, memory and cell budgets. See [performance tuning](performance.md) for the benchmark and optional `.env` overrides.
+For the first run, leave **Field solver threads** on **Auto**. The container uses up to four threads by default. Use **Settings** in the top bar to see available CPUs and RAM, then adjust the shared simulation limits. The app stores overrides in the project database. Use **Restore defaults → Save limits** to return to the installation values. Open **Status** alongside **3D preview** to check CPU, memory and cell budgets. See [performance tuning](performance.md) for the benchmark and optional `.env` overrides.
 
 **Restrict access before publishing.** Allow the chosen TCP port from trusted LAN clients and the Twingate Connector at the Proxmox or network firewall. Preserve your SSH access. Docker's port forwarding can [bypass UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw). Avoid router port forwarding and public internet exposure. If the LAN is shared with untrusted clients, start with loopback and set up protected access first.
 

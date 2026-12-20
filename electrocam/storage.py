@@ -38,6 +38,9 @@ def database():
 def initialize():
     with database() as db:
         db.executescript("""
+            CREATE TABLE IF NOT EXISTS host_limits(
+                id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL,
+                overrides TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS runs(
                 token TEXT UNIQUE NOT NULL, created INTEGER NOT NULL,
                 signature TEXT NOT NULL, content BLOB NOT NULL);

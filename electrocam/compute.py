@@ -13,14 +13,18 @@ def budget(name, default, maximum):
     return value
 
 
-def capacity():
+def cpu_capacity():
     cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
     try:
         quota, period = Path("/sys/fs/cgroup/cpu.max").read_text().split()
         cores = min(cores, max(1, int(quota)//int(period)))
     except (OSError, ValueError, ZeroDivisionError):
         pass
-    return min(cores, budget("MAX_THREADS", 4, 64))
+    return cores
+
+
+def capacity():
+    return min(cpu_capacity(), budget("MAX_THREADS", 4, 64))
 
 
 def load():
@@ -45,12 +49,17 @@ def load():
 
 kernel = load()
 MAX_THREADS = capacity() if kernel else 1
-LIMITS = dict(cells=budget("MAX_CELLS", 2_000_000, 100_000_000),
-              export=budget("MAX_EXPORT_CELLS", 64_000_000, 512_000_000),
-              solves=budget("MAX_SOLVES", 3000, 1_000_000),
-              segments=budget("MAX_SEGMENTS", 5000, 100_000),
-              threads=MAX_THREADS, engine="OpenMP" if kernel else "SciPy",
-              timeout=max(1, int(os.getenv("ELECTROCAM_TIMEOUT_SECONDS", "1800"))))
+# Each entry is the environment suffix, installation default and accepted maximum.
+BUDGETS = {
+    "cells": ("MAX_CELLS", 2_000_000, 100_000_000),
+    "export": ("MAX_EXPORT_CELLS", 64_000_000, 512_000_000),
+    "solves": ("MAX_SOLVES", 3000, 1_000_000),
+    "segments": ("MAX_SEGMENTS", 5000, 100_000),
+    "timeout": ("TIMEOUT_SECONDS", 1800, 2**31-1),
+}
+LIMITS = {key: budget(*spec) for key, spec in BUDGETS.items()}
+LIMITS.update(threads=MAX_THREADS, engine="OpenMP" if kernel else "SciPy",
+              memory=int(os.getenv("ELECTROCAM_WORKER_MIB", "0")))
 
 
 def accelerated(adj, diag, rhs, guess, threads, maxiter, tol):

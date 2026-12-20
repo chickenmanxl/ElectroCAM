@@ -104,7 +104,7 @@ If the source contains no power commands, the simulator assumes power on during 
 
 ### Scope and runtime limits
 
-The Docker image uses OpenMP to parallelize each electrical field solve. **Assembly → Field solver threads** sets a per-job ceiling. **Status** beside **3D preview** shows progress, CPU, RAM, solver statistics and a downloadable activity log. [Tune the host and benchmark your VM](docs/performance.md).
+The Docker image uses OpenMP to parallelize each electrical field solve. Open **Settings** in the top bar to change grid sizes, segment and field budgets, timeout, thread count and an optional worker RAM cutoff. Changes persist on the host and take effect for new jobs without restarting Docker. **Assembly → Field solver threads** sets a lower per-job ceiling if needed. **Status** beside **3D preview** shows progress, CPU, RAM, solver statistics and a downloadable activity log. [Tune the host and benchmark your VM](docs/performance.md).
 
 One job runs at a time. These are the default budgets.
 
@@ -117,7 +117,7 @@ One job runs at a time. These are the default budgets.
 | Simulation | 5,000 segments and 3,000 field solves per pass including retries |
 | Job duration | 1,800 seconds by default |
 
-For longer runs, set `ELECTROCAM_TIMEOUT_SECONDS=7200` in the environment used by Docker Compose and recreate the container. This changes the time budget only. A large STL can exceed the upload limit. Re-importing an STL loses fractional occupancy. ElectroCAM postprocesses an existing path and exports a mesh. It does not generate a path from a target solid or export STEP.
+For a two-hour time budget, enter `7200` in **Settings → Job time limit [s]** and click **Save limits**. Docker controls the overall container memory separately. A large STL can exceed the upload limit. Re-importing an STL loses fractional occupancy. ElectroCAM postprocesses an existing path and exports a mesh. It does not generate a path from a target solid or export STEP.
 
 ### Development and tests
 

@@ -85,7 +85,8 @@ export function createMonitor(save){
       task==='run'?'Pass '+(pass?pass+' of 2':'1 of 1'):'Geometry preview',
       line?'Source line '+line:'',
       length&&task==='run'?fmt(percent*length)+' / '+fmt(length)+' mm':'',
-      'Time limit '+time(limits.timeout)
+      'Time limit '+time(limits.timeout),
+      limits.memory?'RAM cutoff '+fmt(limits.memory)+' MiB':''
     ].filter(Boolean).join('  ·  '))
     table('solverStats',[
       budget('Segments',segment,limits.segments),

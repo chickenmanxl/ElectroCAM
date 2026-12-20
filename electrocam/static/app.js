@@ -1,9 +1,11 @@
+import {setupLimits,threadChoices} from './limits.js'
 import {createMonitor} from './monitor.js'
 import {setupLibrary} from './library.js'
 import {readImportOptions,showReport,setDialect,setupPost} from './workflow.js'
 import {viewer,feedColor} from './viewer.js'
 const $=id=>document.getElementById(id)
 const icons={
+  tune:'M3 6h5m4 0h9M3 12h11m4 0h3M3 18h3m4 0h11M8 4h4v4H8ZM14 10h4v4h-4ZM6 16h4v4H6Z',
   folder:'M3 6a1 1 0 0 1 1-1h6l2 3h9v11H3Z',
   reset:'M3 11a9 9 0 1 1 2 7M3 4v7h7',
   download:'M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5',
@@ -329,18 +331,26 @@ function fail(err){
 }
 async function consume(response,task,replay){
   const reader=response.body.pipeThrough(new TextDecoderStream()).getReader()
-  let parts=[],received=false
+  let parts=[],received=false,truncated=false
   while(true){
     const {value,done}=await reader.read()
     if(done)break
     // Assemble each record once, even when the STL spans thousands of reads.
     const lines=value.split('\n')
     for(let i=0;i<lines.length-1;i++){
-      parts.push(lines[i]);accept(JSON.parse(parts.join('')),replay);parts=[];received=true
+      parts.push(lines[i])
+      let row
+      try{row=JSON.parse(parts.join(''))}catch{
+        // A resource cutoff can interrupt a mesh record just before its error row.
+        if(truncated)throw Error('Invalid simulation stream')
+        truncated=true;parts=[];continue
+      }
+      if(truncated&&row.kind!=='error')throw Error('Invalid simulation stream')
+      accept(row,replay);parts=[];received=true
     }
     parts.push(lines.at(-1))
   }
-  if(!received||parts.join('').trim()||!job||(task==='run'&&!result))throw Error('Simulation stream ended early')
+  if(truncated||!received||parts.join('').trim()||!job||(task==='run'&&!result))throw Error('Simulation stream ended early')
 }
 
 async function restore(item,name){
@@ -449,9 +459,11 @@ setupPost(()=>({job,rows,result}),save)
 library=setupLibrary({fields,files,settings,restore,save,pause,state:()=>({rows,result,token})})
 try{
   defaults=await (await fetch('api/defaults')).json()
-  const {threads,engine}=defaults.limits
-  $('threads').add(new Option('Auto · up to '+threads,'0'))
-  for(let i=1;i<=threads;i++)$('threads').add(new Option('Up to '+i,String(i)))
-  $('threadHelp').textContent=engine+' · Small fields use fewer threads. See Status for actual usage.'
+  threadChoices(defaults.limits)
+  setupLimits(limits=>{
+    defaults.limits=limits
+    threadChoices(limits)
+    region()
+  })
   await reset(true)
 }catch(err){fail(err)}
