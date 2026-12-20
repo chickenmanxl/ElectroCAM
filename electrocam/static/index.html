@@ -45,6 +45,8 @@
         <div class="fields" id="padding" hidden></div>
         <p class="hint" id="regionHelp"></p>
         <div id="cost" hidden></div>
+        <label class="compute">Field solver threads<select id="threads"></select></label>
+        <p class="hint" id="threadHelp"></p>
       </section>
       <section id="process" hidden>
         <button id="openCalibrations">Calibration profiles</button>
@@ -129,9 +131,13 @@
       <div><label>Removed volume</label><strong id="volume">—</strong> mm³</div>
       <div><label>Simulated time</label><strong id="time">00:00</strong></div>
     </div>
+    <nav id="views" aria-label="Simulation view">
+      <button id="show3d" class="selected" aria-pressed="true" aria-controls="stage">3D preview</button>
+      <button id="showStatus" aria-pressed="false" aria-controls="monitor">Status</button>
+      <span class="badge" id="status">Preparing preview</span>
+    </nav>
     <div id="stage">
       <canvas id="floor"></canvas><canvas id="scene"></canvas><canvas id="overlay"></canvas>
-      <div class="badge" id="status">Preparing preview</div>
       <div id="scopeStatus" hidden></div>
       <div id="tools">
         <button id="fit" title="Fit and reset view"><i data-icon="fit"></i></button>
@@ -145,6 +151,24 @@
       </div>
       <div id="legend"><div id="pilotKey" hidden>Initial path</div><div id="edgeKey" hidden>Nominal wall</div><span id="legendTitle">Programmed feed</span> <span class="units">mm/min</span><div class="gradient"></div><div id="ticks"></div></div>
       <div id="message" role="alert" hidden></div>
+      <div id="monitor" hidden>
+        <div class="monitorTitle"><h2 id="phase">Waiting for a job</h2><strong id="percent"></strong></div>
+        <progress id="progress" max="1" value="0" aria-label="Path completed in this pass"></progress>
+        <div id="pathInfo"></div>
+        <div class="readouts">
+          <div><small>Worker time</small><b id="wall">—</b></div>
+          <div><small>Worker CPU</small><b id="cpu">—</b></div>
+          <div><small>Worker RAM</small><b id="ram">—</b></div>
+          <div><small>Peak RAM</small><b id="peakRam">—</b></div>
+        </div>
+        <div class="monitorGrid">
+          <div><h3>Solver <small id="engine"></small></h3><dl id="solverStats"></dl></div>
+          <div><h3>Model <small id="pitch"></small></h3><dl id="modelStats"></dl></div>
+        </div>
+        <div class="logHead"><h3>Activity log</h3><button id="logDownload">Save log</button></div>
+        <ol id="events" role="log" aria-label="Run events"></ol>
+        <p class="hint">CPU is per core (100% = one core). RAM is worker resident memory. Peaks are sampled. Path progress excludes time spent in dwells and mesh export.</p>
+      </div>
     </div>
     <div class="playback">
       <div class="transport">

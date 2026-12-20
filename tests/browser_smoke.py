@@ -11,6 +11,10 @@ with sync_playwright() as p:
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto("http://127.0.0.1:8080")
     page.get_by_text("Preview ready", exact=True).wait_for()
+    page.click("#showStatus")
+    assert "Input triangles" in page.inner_text("#modelStats")
+    page.click("#show3d")
+    page.select_option("#threads", "1")
     page.select_option("#scope", "window")
     page.locator("#grid input").first.fill("0.1")
     page.click('[data-tab="process"]')
@@ -28,9 +32,19 @@ with sync_playwright() as p:
     assert page.locator("#voxelToggle").get_attribute("aria-pressed") == "true"
     page.click("#voxelToggle")
     page.click("#voxelToggle")
+    page.click("#showStatus")
     page.click("#run")
     page.get_by_text("Simulation complete", exact=True).wait_for(timeout=90000)
     assert float(page.locator("#volume").inner_text()) > 0
+    page.locator("#phase").filter(has_text="Run finished").wait_for()
+    assert "OpenMP" in page.inner_text("#engine")
+    assert "MiB" in page.inner_text("#peakRam")
+    assert page.inner_text("#percent") == "100%"
+    assert "303,104" in page.inner_text("#modelStats")
+    with page.expect_download() as log:
+        page.click("#logDownload")
+    assert "segment 1" in log.value.path().read_text()
+    page.click("#show3d")
     page.click("#export")
     with page.expect_download() as event:
         page.click("#stl")
@@ -118,6 +132,10 @@ with sync_playwright() as p:
     page.click("#run")
     page.get_by_text("Simulation complete", exact=True).wait_for(timeout=150000)
     assert "Max floor error" in page.locator("#report").inner_text()
+    page.click("#showStatus")
+    assert "Pass 2 of 2" in page.inner_text("#pathInfo")
+    assert "Measuring dissolution" in page.inner_text("#events")
+    page.click("#show3d")
     assert page.is_visible("#pilotKey")
     page.click("#export")
     with page.expect_download() as trace:

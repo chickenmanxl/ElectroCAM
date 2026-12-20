@@ -8,6 +8,8 @@ from scipy import ndimage, sparse
 from scipy.sparse.linalg import cg
 from threadpoolctl import threadpool_limits
 
+from . import compute
+
 FARADAY = 96485.33212
 
 
@@ -27,6 +29,7 @@ class Settings(BaseModel):
     retract_z: float | None = None
     dwell_ms: bool = False
     power_dwell: bool = False
+    threads: int = Field(0, ge=0, le=64)
     pitch: float = Field(.25, ge=.001, le=50)
     scope: Literal["full", "window"] = "full"
     margin: float = Field(1.5, gt=0, le=1000)
@@ -82,6 +85,8 @@ class FieldSolution:
     peak: float  # A/cm²
     cells: int
     residual: float
+    iterations: int = 0
+    threads: int = 1
 
 
 def electrolyte(grid, stock, tool, blocked, pos, cfg):
@@ -115,6 +120,7 @@ def solve(stock, tool, wet, cfg, previous=None):
     flat = np.flatnonzero(active)
     # Stock is C-contiguous in the simulator. Use flat strides even for sliced test inputs.
     strides = (stock.shape[1]*stock.shape[2], stock.shape[2], 1)
+    adj = np.full((n, 6), n, np.int32) if compute.kernel else None
     edges, anode, cathode, faces = [], [], [], []
     for axis, stride in enumerate(strides):
         coord = flat//stride % stock.shape[axis]
@@ -122,7 +128,9 @@ def solve(stock, tool, wet, cfg, previous=None):
             i = np.flatnonzero(coord != (0 if sign == -1 else stock.shape[axis]-1))
             nbr = flat[i] + sign*stride
             other = ids.ravel()[nbr]
-            if sign == 1:
+            if adj is not None:
+                adj[i, 2*axis + (sign == 1)] = np.where(other >= 0, other, n)
+            elif sign == 1:
                 inside = other >= 0
                 edges.append((i[inside], other[inside]))
             a = stock.ravel()[nbr]
@@ -130,22 +138,36 @@ def solve(stock, tool, wet, cfg, previous=None):
             faces.append(nbr[a])
             cathode.append(i[tool.ravel()[nbr]])
     a, c, face = map(np.concatenate, (anode, cathode, faces))
-    rows, cols = (np.concatenate(seq) for seq in zip(*edges))
     # Divide by bulk conductance k*h. Interface is a half-cell plus area-specific R.
     h = cfg.pitch*1e-3
     ga = 1/(.5 + cfg.conductivity*(cfg.anode_r + cfg.film_r)*1e-6/h)
     gc = 1/(.5 + cfg.conductivity*cfg.cathode_r*1e-6/h)
-    A = sparse.csr_matrix((-np.ones(len(rows)), (rows, cols)), shape=(n, n))
-    A += A.T
     source = np.bincount(a, minlength=n)*ga
-    diag = source + np.bincount(c, minlength=n)*gc - np.asarray(A.sum(axis=1)).ravel()
-    A.setdiag(diag)
+    boundary = source + np.bincount(c, minlength=n)*gc
     rhs = source*cfg.voltage
     guess = previous[active] if previous is not None else np.full(n, cfg.voltage/2)
-    with threadpool_limits(limits=1, user_api="blas"):
-        phi, status = cg(A, rhs, x0=guess, M=sparse.diags(1/diag, format="csr"),
-                         rtol=1e-9, maxiter=1500)
-        residual = np.linalg.norm(A@phi-rhs)/np.linalg.norm(rhs)
+    tol, maxiter = 1e-9, 1500
+    if adj is not None:
+        diag = boundary + (adj < n).sum(axis=1)
+        phi, iterations, residual, threads = compute.accelerated(
+            adj, diag, rhs, guess, cfg.threads, maxiter, tol)
+        status = iterations < 0
+    else:
+        rows, cols = (np.concatenate(seq) for seq in zip(*edges))
+        A = sparse.csr_matrix((-np.ones(len(rows)), (rows, cols)), shape=(n, n))
+        A += A.T
+        diag = boundary - np.asarray(A.sum(axis=1)).ravel()
+        A.setdiag(diag)
+        threads, iterations = 1, 0
+
+        def count_iteration(_):
+            nonlocal iterations
+            iterations += 1
+
+        with threadpool_limits(limits=1, user_api="blas"):
+            phi, status = cg(A, rhs, x0=guess, M=sparse.diags(1/diag, format="csr"),
+                             rtol=tol, maxiter=maxiter, callback=count_iteration)
+            residual = np.linalg.norm(A@phi-rhs)/np.linalg.norm(rhs)
     ja = np.maximum(0., cfg.voltage-phi[a])*ga*cfg.conductivity/h
     amps = ja.sum()*h*h
     sink = phi[c].sum()*gc*cfg.conductivity*h
@@ -157,7 +179,8 @@ def solve(stock, tool, wet, cfg, previous=None):
     current = np.where(ja >= cfg.threshold*1e4, ja*h*h, 0)
     rate = np.bincount(face, weights=current, minlength=stock.size).reshape(stock.shape)
     rate *= cfg.mm3_per_coulomb / cfg.pitch**3
-    return FieldSolution(potential, rate, float(amps), float(ja.max()/1e4), n, float(residual))
+    return FieldSolution(potential, rate, float(amps), float(ja.max()/1e4), n, float(residual),
+                         iterations, threads)
 
 
 def erode(fill, rate, duration, mask=None):

@@ -12,6 +12,8 @@ from lxml import etree
 import vtk
 from vtk.util.numpy_support import numpy_to_vtk, vtk_to_numpy, numpy_to_vtkIdTypeArray
 
+from .compute import LIMITS
+
 
 def triangles(vertices, faces):
     v = np.asarray(vertices, dtype=float)
@@ -180,8 +182,8 @@ def bounds(mesh):
     return np.array(mesh.GetBounds()).reshape(3, 2).T
 
 
-SOLVE_LIMIT = 2_000_000
-EXPORT_LIMIT = 64_000_000
+SOLVE_LIMIT = LIMITS["cells"]
+EXPORT_LIMIT = LIMITS["export"]
 
 
 class Grid:
@@ -202,7 +204,7 @@ class Grid:
         self.shape = tuple(map(int, hi-lo))
         if math.prod(self.shape) > limit:
             hint = ("Use a coarser pitch or smaller workpiece for full STL export."
-                    if limit == EXPORT_LIMIT else
+                    if positions is None else
                     "Select the moving window, reduce its margin or increase pitch.")
             raise ValueError(f"{math.prod(self.shape):,} cells exceed the {limit:,} limit. {hint}")
 

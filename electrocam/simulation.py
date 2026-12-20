@@ -7,6 +7,7 @@ from scipy.ndimage import binary_erosion
 from scipy.spatial import cKDTree
 
 from . import geometry as geo
+from .compute import LIMITS
 from .gcode import parse
 from .window import StockWindow, display_mesh
 from .physics import electrolyte, erode, solve
@@ -88,6 +89,8 @@ class Assembly:
         self.cache = None
         self.previous = None
         self.solves = 0
+        self.last_field = {}
+        self.line = None
         self.initial = self.fill.sum()
         self.position = path[0]
         self.total = np.linalg.norm(np.diff(path, axis=0), axis=1).sum()
@@ -139,8 +142,8 @@ class Assembly:
         if self.cache is not None and np.array_equal(shift, self.cache[0]):
             return self.cache[1]
         self.solves += 1
-        if self.solves > 3000:
-            raise ValueError("Exceeded 3,000 field solves. Shorten the program or increase pitch.")
+        if self.solves > LIMITS["solves"]:
+            raise ValueError(f"Exceeded {LIMITS['solves']:,} field solves. Shorten the program or increase pitch.")
         tool, blocked = np.zeros(g.shape, bool), self.mask.copy()
         for role, points in self.moving.items():
             arr = tool if role == "tool" else blocked
@@ -148,9 +151,17 @@ class Assembly:
         stock = self.fill > 0
         wet = electrolyte(g, stock, tool, blocked, (shift+self.anchor)*cfg.pitch, cfg)
         result = solve(stock & ~blocked, tool & ~blocked, wet, cfg, self.previous)
+        self.last_field = dict(iterations=result.iterations, threads=result.threads,
+                               cells=result.cells, residual=result.residual)
         self.previous = result.potential
         self.cache = shift, result
         return result
+
+    def model_info(self):
+        return dict(shape=self.grid.shape, pitch=self.cfg.pitch, length=self.total,
+                    export_shape=self.window.export_grid.shape if self.window else self.grid.shape,
+                    triangles={k: m.GetNumberOfPolys() for k, m in self.meshes.items()},
+                    bounds={k: geo.bounds(m).tolist() for k, m in self.meshes.items()})
 
     def preview(self):
         voxels = {"stock": geo.packed(self.grid.surface(self.fill, allow_empty=bool(self.window)))}
@@ -163,12 +174,10 @@ class Assembly:
         pilot_path = []
         if self.plan and self.plan.stats["stage"] == "corrected":
             pilot_path = [list(self.cfg.start), *(m.end.tolist() for m in self.plan.pilot)]
-        return dict(kind="preview", edges=self.edges, pilot_path=pilot_path, program=self.report, rapid=self.cfg.rapid, voxels=voxels, shape=self.grid.shape, start=self.position.tolist(),
+        return dict(kind="preview", edges=self.edges, pilot_path=pilot_path, program=self.report, rapid=self.cfg.rapid, voxels=voxels, **self.model_info(), start=self.position.tolist(),
                     gap=self.worst, volume=None if self.window else self.initial*self.cfg.pitch**3,
                     window=self.window_info(),
-                    export_shape=self.window.export_grid.shape if self.window else self.grid.shape,
                     meshes={k: geo.packed(m) for k, m in self.meshes.items()},
-                    bounds={k: geo.bounds(m).tolist() for k, m in self.meshes.items()},
                     path=[[m.end.tolist(), m.feed, m.mode, m.powered] for m in self.moves if m.mode != "cmd"])
 
     def window_info(self):
@@ -301,8 +310,9 @@ class Assembly:
                 if cancelled():
                     raise InterruptedError
                 count += 1
-                if count > 5000:
-                    raise ValueError("Exceeded 5,000 segments. Increase pitch or shorten the path.")
+                self.line = m.line
+                if count > LIMITS["segments"]:
+                    raise ValueError(f"Exceeded {LIMITS['segments']:,} segments. Increase pitch or shorten the path.")
                 try:
                     self.recenter()
                     end, feed, seconds, bound = self.segment(m)
@@ -310,8 +320,11 @@ class Assembly:
                     amps, peak, residual, cells = data
                 except ValueError as error:
                     raise ValueError(f"Line {m.line}: {error}") from error
+                stats = dict(segment=count, line=m.line, solves=self.solves,
+                             field=self.last_field, elapsed=self.elapsed,
+                             progress=self.distance/self.total if self.total else 1.)
                 if pilot:
-                    yield dict(kind="planning", progress=self.distance/self.total)
+                    yield dict(kind="planning", **stats)
                     if np.array_equal(self.position, m.end):
                         break
                     continue
@@ -325,11 +338,10 @@ class Assembly:
                 if m.mode == "G4":
                     block = f"G4 P{seconds:.9f}"
                 out.append(block)
-                row = dict(kind="step", line=m.line, mode=m.mode, end=end.tolist(), feed=feed,
-                           seconds=seconds, powered=m.powered, elapsed=self.elapsed, gap=bound, minimum=self.worst, amps=amps,
-                           peak=peak, residual=residual, active=cells, solves=self.solves,
-                           removed=self.removed_volume(),
-                           progress=self.distance/self.total if self.total else 1.)
+                row = dict(kind="step", **stats, mode=m.mode, end=end.tolist(), feed=feed,
+                           seconds=seconds, powered=m.powered, gap=bound, minimum=self.worst, amps=amps,
+                           peak=peak, residual=residual, active=cells,
+                           removed=self.removed_volume())
                 if self.plan:
                     a,b = self.plan.points[index-1:index+1]
                     span = np.linalg.norm(b-a)

@@ -26,6 +26,8 @@ G1 X-3.3 F10
 | Full assembly | Entire stock, mask and swept tool envelope on a common grid | Small parts, broad tools, submerged work and reference runs |
 | Moving tool window | Local stock and mask around the complete cathode and sleeve, with a specified margin on each side | Long paths over large stock, especially localized wetting |
 
+Use **Status** to check the actual grid and host budgets after a preview. See [performance tuning](performance.md) for how these relate to RAM, threads and runtime.
+
 **Pitch** is the edge length of a cubic voxel. At 0.1 mm there are ten cells per millimeter. Halving pitch multiplies the cell count of a fixed physical volume by about eight. It usually increases the number of motion segments too. A thin mask can vanish between samples. Inspect the voxel preview and repeat with finer pitch to check.
 
 **Window margin** is a physical distance in mm. It must be at least the target gap. The software rounds each side of the tool and sleeve bounding box outward to grid planes and adds the specified margin rounded up to whole cells, plus two guard cells per side. The workpiece and path length do not set the size of this local solve. A wide sleeve or long tool still consumes cells.
@@ -100,8 +102,8 @@ The controller splits motion at up to one pitch per segment, or half a pitch nea
 | No connected electrolyte | Check whether the working surface fits in the window, liquid reaches the tool, and masks leave both electrodes exposed. Keep non-cutting travel unpowered. |
 | Current flows but volume stays constant | Compare peak current density with the passivation threshold. |
 | Gap unexpectedly small | Inspect the sleeve and fixed mask. Look for grid stair steps, verify the tool origin and repeat at finer pitch. |
-| Solve grid over 2 million cells | Switch to a moving window, inspect the local tool bounds and check units. Reducing margin can change the field. |
-| Export grid over 64 million cells | Increase pitch or model a smaller workpiece. Shrinking the solve window cannot shrink this grid. |
+| Solve grid over budget (default 2 million cells) | Switch to a moving window, inspect the local tool bounds and check units. Reducing margin can change the field. |
+| Export grid over budget (default 64 million cells) | Increase pitch or model a smaller workpiece. Shrinking the solve window cannot shrink this grid. |
 | Long job reaches timeout | Review solve counts on a short pass first. Increase the Compose timeout if appropriate. The segment and field-solve budgets still apply. |
 
 Treat the result as a simulation. Compare with measured current and actual cut geometry before relying on any predicted feed. A grid-based bound cannot account for machine deflection, backlash, debris or a real electrical short.

@@ -1,3 +1,4 @@
+import {createMonitor} from './monitor.js'
 import {setupLibrary} from './library.js'
 import {readImportOptions,showReport,setDialect,setupPost} from './workflow.js'
 import {viewer,feedColor} from './viewer.js'
@@ -23,7 +24,8 @@ function icon(k,size=17){
   return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="${['play','stop'].includes(k)?'currentColor':'none'}" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[k]}"/></svg>`
 }
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
-const view=viewer(), files={}, fields={}
+const view=viewer(), files={}, fields={}, monitor=createMonitor(save)
+let lastDraw=0
 let defaults, job, rows=[], result, current=0, timer, controller, speed=1, token, library
 const roles=[
   ['stock','Workpiece','cube','#94bddf','Example · 12 × 8 × 2 mm'],
@@ -84,7 +86,7 @@ function region(){
   $('padding').hidden=!local
   $('regionHelp').textContent=local
     ? 'Only nearby material dissolves. The outer faces block current. Compare larger margins, especially for a bath.'
-    : 'Up to 2 million cells. Use a moving window for larger parts or smaller pitch.'
+    : 'Up to '+defaults.limits.cells.toLocaleString()+' cells. Use a moving window for larger parts or smaller pitch.'
 }
 $('scope').onchange=region
 function preset(id,options,initial=''){
@@ -124,12 +126,14 @@ function settings(){
     if(['x','y','z'].includes(key))obj.start.push(+el.value)
     else obj[key]=+el.value
   }
+  if(+$('threads').value)obj.threads=+$('threads').value
   return obj
 }
 function status(text,color='var(--teal)'){
   $('status').textContent=text;$('status').style.setProperty('--dot',color)
 }
 function dirty(){
+  monitor.clear()
   pause()
   result=null;rows=[];current=0;job=null;token=null
   $('pilotKey').hidden=$('edgeKey').hidden=$('report').hidden=true
@@ -208,6 +212,7 @@ async function reset(startup=false){
   resetSource("mill")
   const s=defaults.settings
   for(const k in fields)fields[k].value=s[k]??s.start['xyz'.indexOf(k)]
+  $('threads').value='0'
   $('scope').value=s.scope;region()
   preset('metal',defaults.materials,'Iron · Fe(II)')
   preset('solution',defaults.electrolytes)
@@ -233,13 +238,15 @@ function display(index){
   current=index
   const r=rows[index-1],pos=r?.end||job.start
   const path=rows.length?rows.map(r=>[r.end,r.feed,r.mode,r.powered]):job.path
-  const max=Math.max(.0001,...path.map(p=>p[1]))
+  const max=path.reduce((value,p)=>Math.max(value,p[1]),.0001)
   let keyframe=job
   for(let i=index-1;i>=0;i--){
     if(rows[i].mesh){keyframe=rows[i];break}
   }
   const final=!!result&&index===rows.length
-  view.frame(pos,keyframe.mesh,path,max,final?null:keyframe.window)
+  if(!controller||$('monitor').hidden||!index||final){
+    view.frame(pos,keyframe.mesh,path,max,final?null:keyframe.window)
+  }
   $('scopeStatus').hidden=!job.window&&!result?.simplified
   $('scopeStatus').textContent=final
     ? (result.simplified?'Simplified display · STL at full pitch':'Full workpiece')
@@ -269,6 +276,11 @@ function display(index){
 function accept(data,replay){
   if(data.kind==='cached'){token=data.token;return}
   if(data.kind==='error')throw Error(data.message)
+  monitor.update(data)
+  if(data.kind==='queued')status('Waiting for worker…')
+  if(data.kind==='starting')status('Starting worker…')
+  if(data.kind==='setup')status('Voxelizing…')
+  if(data.kind==='model'&&!data.pilot)status('Building preview…')
   if(data.kind==='planning'){
     status('Measuring dissolution · 1/2 · '+Math.floor(100*data.progress)+'%')
   }else if(data.kind==='preview'){
@@ -280,18 +292,21 @@ function accept(data,replay){
     if(data.gap<+fields.minimum.value){
       throw Error('Initial gap is below the minimum. Check the tool start, pitch and coordinate frames.')
     }
-    status(data.program.feedback?.stage==='corrected'?'Checking revised path · 2/2':'Preview ready')
+    status(data.program.feedback?.stage==='corrected'?'Checking revised path · 2/2':'Geometry loaded…')
   }else if(data.kind==='step'){
     rows.push(data)
     if(replay)return
-    display(rows.length);status((job.program.feedback?'Checking revised path · 2/2 · ':'Simulating · ')+Math.floor(data.progress*100)+'%')
+    if(performance.now()-lastDraw>120){
+      display(rows.length);lastDraw=performance.now()
+    }
+    status((job.program.feedback?'Checking revised path · 2/2 · ':'Simulating · ')+Math.floor(data.progress*100)+'%')
   }else if(data.kind==='rebuild'){
     status('Rebuilding full workpiece…')
   }else if(data.kind==='done'){
     result=data;rows.at(-1).mesh=data.mesh;display(rows.length)
     $('result').value=data.code;$('output').hidden=false;$('export').disabled=false
     showReport(job,result)
-    status(replay?'Saved simulation':'Simulation complete')
+    status('Finalizing results…')
   }
 }
 function fail(err){
@@ -309,6 +324,7 @@ function fail(err){
       source.scrollTop=Math.max(0,(i-3)*parseFloat(getComputedStyle(source).lineHeight))
     })
   }
+  monitor.fail(cancelled,err.message)
   $('message').textContent=cancelled?'Simulation cancelled. Export is disabled.':err.message
 }
 async function consume(response,task,replay){
@@ -324,7 +340,7 @@ async function consume(response,task,replay){
     }
     parts.push(lines.at(-1))
   }
-  if(!received||parts.join('').trim()||(task==='run'&&!result))throw Error('Simulation stream ended early')
+  if(!received||parts.join('').trim()||!job||(task==='run'&&!result))throw Error('Simulation stream ended early')
 }
 
 async function restore(item,name){
@@ -347,6 +363,7 @@ async function execute(task,replay=null){
   if(controller)return
   const name=$('project').textContent
   dirty();$('project').textContent=name
+  monitor.begin(task,!!replay,defaults.limits)
   controller=new AbortController()
   const lock=[...document.querySelectorAll('.panels input,.panels select,.panels button,.panels textarea,#reset,#preview,#projects')]
   $('run').innerHTML=icon('stop')+'Cancel'
@@ -362,11 +379,13 @@ async function execute(task,replay=null){
       const form=new FormData()
       form.append('settings',JSON.stringify(cfg));form.append('code',$('code').value)
       for(const [k,v] of Object.entries(files))form.append(k,v)
-      response=await fetch('api/'+task,{method:'POST',headers:{'X-ElectroCAM':'1','X-ElectroCAM-Cache':'1'},
+      response=await fetch('api/'+task,{method:'POST',headers:{'X-ElectroCAM':'1','X-ElectroCAM-Cache':'1','X-ElectroCAM-Monitor':'1'},
                                        body:form,signal:controller.signal})
     }
     if(!response.ok)throw Error((await response.json()).detail||response.statusText)
     await consume(response,task,replay)
+    monitor.complete()
+    status(replay?'Saved simulation':task==='run'?'Simulation complete':'Preview ready')
     if(replay)token=replay.run
   }catch(err){
     controller.abort()
@@ -379,6 +398,16 @@ async function execute(task,replay=null){
     $('run').innerHTML=icon('play')+'Run simulation'
   }
 }
+function switchView(showStatus){
+  $('monitor').hidden=!showStatus
+  for(const [id,selected] of [['showStatus',showStatus],['show3d',!showStatus]]){
+    $(id).classList.toggle('selected',selected)
+    $(id).setAttribute('aria-pressed',String(selected))
+  }
+  if(!showStatus&&job)display(controller?rows.length:current)
+}
+$('showStatus').onclick=()=>switchView(true)
+$('show3d').onclick=()=>switchView(false)
 $('run').onclick=()=>controller?controller.abort():execute('run')
 $('preview').onclick=()=>execute('preview')
 function pause(){clearInterval(timer);timer=null;$('play').innerHTML=icon('play')}
@@ -418,4 +447,11 @@ $('csv').onclick=()=>{
 }
 setupPost(()=>({job,rows,result}),save)
 library=setupLibrary({fields,files,settings,restore,save,pause,state:()=>({rows,result,token})})
-try{defaults=await (await fetch('api/defaults')).json();await reset(true)}catch(err){fail(err)}
+try{
+  defaults=await (await fetch('api/defaults')).json()
+  const {threads,engine}=defaults.limits
+  $('threads').add(new Option('Auto · up to '+threads,'0'))
+  for(let i=1;i<=threads;i++)$('threads').add(new Option('Up to '+i,String(i)))
+  $('threadHelp').textContent=engine+' · Small fields use fewer threads. See Status for actual usage.'
+  await reset(true)
+}catch(err){fail(err)}

@@ -9,11 +9,17 @@ services:
     environment:
       ELECTROCAM_PASSWORD: ${ELECTROCAM_PASSWORD:-}
       ELECTROCAM_TIMEOUT_SECONDS: ${ELECTROCAM_TIMEOUT_SECONDS:-1800}
+      ELECTROCAM_MAX_THREADS: ${ELECTROCAM_MAX_THREADS:-4}
+      ELECTROCAM_SOLVER: ${ELECTROCAM_SOLVER:-auto}
+      ELECTROCAM_MAX_CELLS: ${ELECTROCAM_MAX_CELLS:-2000000}
+      ELECTROCAM_MAX_EXPORT_CELLS: ${ELECTROCAM_MAX_EXPORT_CELLS:-64000000}
+      ELECTROCAM_MAX_SEGMENTS: ${ELECTROCAM_MAX_SEGMENTS:-5000}
+      ELECTROCAM_MAX_SOLVES: ${ELECTROCAM_MAX_SOLVES:-3000}
     init: true
     read_only: true
     tmpfs:
       - /tmp:size=384m
-    mem_limit: 3g
+    mem_limit: ${ELECTROCAM_MEMORY:-3g}
     security_opt:
       - no-new-privileges:true
     healthcheck:

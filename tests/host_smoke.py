@@ -81,6 +81,10 @@ with sync_playwright() as p:
         assert page.input_value("#code") == CODE
         assert float(page.inner_text("#volume")) > 0
         assert page.is_enabled("#play")
+        page.click("#showStatus")
+        page.locator("#phase").filter(has_text="Recorded · Run finished").wait_for()
+        assert "MiB" in page.inner_text("#peakRam")
+        page.click("#show3d")
         page.click("#export")
         with page.expect_download() as mesh:
             page.click("#stl")

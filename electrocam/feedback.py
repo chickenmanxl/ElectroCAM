@@ -7,6 +7,7 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d
 from shapely.geometry import LineString
 
+from .compute import LIMITS
 from .contours import EPS, cut_side
 
 
@@ -128,7 +129,7 @@ class Plan:
                 if first is None:
                     first = len(self.blocks)
                 count = math.ceil(length/cfg.pitch)
-                if len(self.blocks)+count > 5000:
+                if len(self.blocks)+count > LIMITS["segments"]:
                     raise ValueError("Too many correction stations. Split the program.")
                 for i in range(1, count):
                     self.blocks.append(replace(move, end=pos+(move.end-pos)*(i/count)))

@@ -104,7 +104,9 @@ If the source contains no power commands, the simulator assumes power on during 
 
 ### Scope and runtime limits
 
-One job runs at a time. The service uses the CPU. These are separate budgets.
+The Docker image uses OpenMP to parallelize each electrical field solve. **Assembly → Field solver threads** sets a per-job ceiling. **Status** beside **3D preview** shows progress, CPU, RAM, solver statistics and a downloadable activity log. [Tune the host and benchmark your VM](docs/performance.md).
+
+One job runs at a time. These are the default budgets.
 
 | Resource | Limit |
 | --- | --- |
@@ -112,7 +114,7 @@ One job runs at a time. The service uses the CPU. These are separate budgets.
 | Whole stock at export in window mode | 64,000,000 cells including padding |
 | Triangles | 1 million per input model, 2 million for the final mesh |
 | Input | 32 MiB per request, 500,000 source characters, 10,000 blocks after arc interpolation |
-| Simulation | 5,000 segments and 3,000 field solves including retries |
+| Simulation | 5,000 segments and 3,000 field solves per pass including retries |
 | Job duration | 1,800 seconds by default |
 
 For longer runs, set `ELECTROCAM_TIMEOUT_SECONDS=7200` in the environment used by Docker Compose and recreate the container. This changes the time budget only. A large STL can exceed the upload limit. Re-importing an STL loses fractional occupancy. ElectroCAM postprocesses an existing path and exports a mesh. It does not generate a path from a target solid or export STEP.
@@ -125,6 +127,8 @@ Use Python 3.12 with the native libraries in the Dockerfile.
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
+# Optional on Linux. Without this library the app uses SciPy.
+gcc -O3 -fPIC -shared -fopenmp electrocam/pcg.c -lm -o electrocam/_pcg.so
 python -m unittest discover -s tests -v
 node --test tests/*.test.mjs  # Klipper and calibration tests with Node 20+
 python -m uvicorn electrocam.server:app --host 127.0.0.1 --port 8080

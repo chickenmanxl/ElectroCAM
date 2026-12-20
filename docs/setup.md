@@ -8,6 +8,7 @@ This walkthrough takes you from an empty Ubuntu Server VM to a simulation you ca
 | Ubuntu already runs Docker Compose | [Get ElectroCAM](#3-get-electrocam) |
 | ElectroCAM is already installed | [Update an installation](#update-an-installation) |
 | The web page already opens | [Run a first job](#6-run-a-first-job) |
+| Running larger jobs | [Thread counts, status and resource limits](performance.md) |
 | The page will not open | [Troubleshooting](#troubleshooting) |
 
 Run the shell commands **inside the Ubuntu guest** as your normal user with sudo access. The guide uses `sudo` for Docker and your regular account for Git and configuration files. Use the same Docker context that created your existing installation if you already have one.
@@ -18,7 +19,7 @@ For a new Proxmox installation, create a VM, attach an **Ubuntu Server 24.04 LTS
 
 | Resource | Suggested starting allocation |
 | --- | --- |
-| CPU | 2–4 vCPUs. Prefer faster cores for a single simulation. |
+| CPU | Start with 4 vCPUs. The Docker image parallelizes field solves using OpenMP. |
 | RAM | 6–8 GiB for the guest. The supplied Compose service has a 3 GiB memory limit. |
 | Disk | 32 GiB on SSD to start. Allow more for CAD files, saved simulations and backups. |
 | Network | A stable LAN address, preferably a DHCP reservation for the VM's MAC address. |
@@ -109,6 +110,8 @@ In nano, save with **Ctrl+O**, **Enter**, then exit with **Ctrl+X**. Keep `.env`
 | `ELECTROCAM_PORT` | Change to an unused host port such as `8090` if 8080 is occupied. Use that port in the browser, firewall and Twingate. The container still uses 8080 internally. |
 | `ELECTROCAM_PASSWORD` | Empty allows anyone with network access to read, change or delete all projects. A nonempty value enables a shared HTTP Basic login with username `electrocam`. Use HTTPS for credentials. |
 | `ELECTROCAM_TIMEOUT_SECONDS` | Time available for each job. Both passes of a compensated simulation share this budget. For two hours use `7200`. |
+
+For the first run, leave **Field solver threads** on **Auto**. The container uses up to four threads by default. Open **Status** alongside **3D preview** to check CPU, memory and cell budgets. See [performance tuning](performance.md) for the benchmark and optional `.env` overrides.
 
 **Restrict access before publishing.** Allow the chosen TCP port from trusted LAN clients and the Twingate Connector at the Proxmox or network firewall. Preserve your SSH access. Docker's port forwarding can [bypass UFW](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw). Avoid router port forwarding and public internet exposure. If the LAN is shared with untrusted clients, start with loopback and set up protected access first.
 

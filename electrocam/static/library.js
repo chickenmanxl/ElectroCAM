@@ -61,6 +61,13 @@ export function setupLibrary({fields,files,state,settings,restore,save,pause}){
   }
   function apply(values,calibrationName){
     const keys=calibrationName?calibratedKeys:Object.keys(controls)
+    if(!calibrationName){
+      const n=Number(values.threads||0)
+      $('threads').value='0'
+      if(Number.isInteger(n)&&n>0&&n<=64&&!$('threads').querySelector('[value="'+n+'"]')){
+        $('threads').add(new Option('Up to '+n+' · host capped',String(n)))
+      }
+    }
     for(const key of keys){
       if(!Object.hasOwn(values,key))continue
       const el=controls[key]

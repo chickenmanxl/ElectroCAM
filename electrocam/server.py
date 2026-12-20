@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 
 from . import storage
+from .compute import LIMITS
 from .physics import Settings
 from .presets import ELECTROLYTES, MATERIALS
 from .simulation import DEMO
@@ -31,7 +32,7 @@ async def lifespan(app):
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(storage.router)
 slots = asyncio.Semaphore(1)
-TIMEOUT = max(1, int(os.getenv("ELECTROCAM_TIMEOUT_SECONDS", "1800")))
+TIMEOUT = LIMITS["timeout"]
 
 
 @app.middleware("http")
@@ -57,7 +58,7 @@ def health():
 
 @app.get("/api/defaults")
 def defaults():
-    return {"settings": Settings().model_dump(), "code": DEMO,
+    return {"limits": LIMITS, "settings": Settings().model_dump(), "code": DEMO,
             "materials": MATERIALS, "electrolytes": ELECTROLYTES}
 
 
@@ -83,9 +84,14 @@ async def process(task: str, request: Request):
                 raise HTTPException(400, "Invalid simulation settings.") from error
 
     async def stream():
+        monitor = request.headers.get("x-electrocam-monitor") == "1"
+        if monitor and slots.locked():
+            yield b'{"kind":"queued"}\n'
         async with slots:
+            if monitor:
+                yield b'{"kind":"starting"}\n'
             worker = await asyncio.create_subprocess_exec(
-                sys.executable, "-m", "electrocam.worker",
+                sys.executable, "-m", "electrocam.worker", *(["--monitor"] if monitor else []),
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
             cache = archive = None
             try:

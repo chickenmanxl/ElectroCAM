@@ -3,3 +3,4 @@
 !electrocam/
 !electrocam/**
 **/__pycache__/
+**/*.so
