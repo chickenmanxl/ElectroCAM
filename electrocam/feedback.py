@@ -112,7 +112,7 @@ def smooth(values, closed):
 class Plan:
     """Keep source blocks, nominal cut heights, and links to each pilot station."""
 
-    def __init__(self, cfg, moves, edges, report):
+    def __init__(self, cfg, moves, edges, report, spacing=None):
         self.cfg, self.edges = cfg, edges
         self.seed = report.get("compensation", {}).get("overcut", 0.)
         self.stats = report["feedback"] = dict(stage="pilot", xy=cfg.variable_overcut,
@@ -121,6 +121,7 @@ class Plan:
         self.blocks, self.passes = [], {}
         pos = np.array(cfg.start)
         first = None
+        stations = 0
         for move in moves:
             length = np.linalg.norm(move.end[:2]-pos[:2])
             if move.powered and length > EPS:
@@ -128,8 +129,9 @@ class Plan:
                     raise ValueError(f"Line {move.line}: Use level XY passes with separate plunges.")
                 if first is None:
                     first = len(self.blocks)
-                count = math.ceil(length/cfg.pitch)
-                if len(self.blocks)+count > LIMITS["segments"]:
+                count = max(1, math.ceil(length/(spacing or cfg.pitch)-1e-10))
+                stations += count
+                if stations > LIMITS["segments"]:
                     raise ValueError("Too many correction stations. Split the program.")
                 for i in range(1, count):
                     self.blocks.append(replace(move, end=pos+(move.end-pos)*(i/count)))

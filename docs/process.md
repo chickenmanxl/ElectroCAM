@@ -28,24 +28,40 @@ G1 X-3.3 F10
 
 Use **Status** to check the actual grid and host budgets after a preview. See [performance tuning](performance.md) for how these relate to RAM, threads and runtime.
 
-**Pitch** is the edge length of a cubic voxel. At 0.1 mm there are ten cells per millimeter. Halving pitch multiplies the cell count of a fixed physical volume by about eight. It usually increases the number of motion segments too. A thin mask can vanish between samples. Inspect the voxel preview and repeat with finer pitch to check.
+**Pitch** is the edge length of a cubic voxel. At 0.1 mm there are ten cells per millimeter. Halving pitch multiplies the cell count of a fixed physical volume by about eight. It usually increases the internal motion samples too. A thin mask can vanish between samples. Inspect the voxel preview and repeat with finer pitch to check.
 
 **Window margin** is a physical distance in mm. It must be at least the target gap. The software rounds each side of the tool and sleeve bounding box outward to grid planes and adds the specified margin rounded up to whole cells, plus two guard cells per side. The workpiece and path length do not set the size of this local solve. A wide sleeve or long tool still consumes cells.
 
-For example, at 0.1 mm the sample cathode spans 30 × 30 × 40 aligned cells. A 1.5 mm margin adds 17 cells per side including guards. The window is 64 × 64 × 74 = 303,104 cells. A 50 × 50 × 10 mm block at the same pitch has 25 million stock cells. Adding three cells per side for final surface extraction makes the export grid 506 × 506 × 106. The export is a one-time reconstruction of the stock alone.
+For example, at 0.1 mm the sample cathode spans 20 × 20 × 40 aligned cells. A 1.5 mm margin adds 17 cells per side including guards. The window is 54 × 54 × 74 = 215,784 cells. A 50 × 50 × 10 mm block at the same pitch has 25 million stock cells. Adding three cells per side for final surface extraction makes the export grid 506 × 506 × 106. The export is a one-time reconstruction of the stock alone.
 
-**Revisiting a cut.** At a window shift the program saves changed fill fractions in 24 × 24 × 24 cell blocks indexed by work coordinates. It samples the original geometry in the new window and restores previous edits wherever the regions overlap. A failed trial feed is discarded before the next window shift. At the end, all stored edits are applied to the whole stock and Marching Cubes extracts the final STL. The browser may simplify the display of surfaces with 240,000 or more triangles. The downloaded mesh uses the full grid.
+**Revisiting a cut.** At a window shift the program saves changed fill fractions in 24 × 24 × 24 cell blocks indexed by work coordinates. It keeps the overlapping stock and mask, rasterizes newly exposed slices and restores any saved edits in those slices. A failed trial feed is discarded before the next window shift. At the end, all stored edits are applied to the whole stock and Marching Cubes extracts the final STL. The browser may simplify the display of surfaces with 240,000 or more triangles. The downloaded mesh uses the full grid.
 
-**Window accuracy.** The cut faces of the electrical domain are insulating. Remote anode current, stray removal and liquid paths outside this region are omitted. For a jet, include the wet footprint, which can extend to twice the jet radius, and enough depth to connect the electrodes. For a bath, current can spread well beyond the tool. A local solution may be a poor approximation even when its linear solver residual is tiny.
+**Window accuracy.** The cut faces of the electrical domain are insulating. Remote anode current, stray removal and liquid paths outside this region are omitted. For a jet, include the wet footprint, which can extend to the jet radius plus film spread, and enough depth to connect the electrodes. For a bath, current can spread well beyond the tool. A local solution may be a poor approximation even when its linear solver residual is tiny.
 
 To assess truncation error, hold pitch fixed and increase the margin until the current, removed volume and predicted minimum gap change by less than the tolerance you need. Check representative straight cuts, corners and edges. Then reduce pitch while keeping the physical margin fixed. Compare to a full solve on a smaller representative part. If the results keep changing, the domain or grid is still influencing the answer.
+
+## Target segment length
+
+Choose **Assembly → Target segment length [mm]**. New web jobs start at 1 mm. A 6 mm straight pass at constant feed can produce six G-code moves even at 0.1 mm voxel pitch. The solver still checks at least 60 internal motion samples along that pass. Leaving the box empty restores one output segment per internal sample.
+
+- Each straight block is divided into equal spans close to the target. Source endpoints, dwell and power boundaries, arc chords and compensation stations remain distinct. Any feed change ends the current segment. Current is time-weighted, while peak density, worst residual and minimum swept gap retain their extremes.
+- **Settings → Segments per pass** is the upper bound. When the requested spacing would exceed the budget, ElectroCAM increases the nominal spacing just enough to fit the straight blocks where possible. Check the effective target in the preview and log. If the source blocks or required feed changes alone exceed the budget, the run stops and withholds export.
+- Target length also controls station spacing for variable XY and automatic Z. Use shorter spacing to resolve changes in wall or floor correction. Compare successive resolutions before relying on an offset. The number of electrical solves has its own budget.
+- API clients can send `segment_length` in mm. Omitting it or sending null retains pitch-based output. Older web projects retain their original stepped sample tool and pitch-based output. **Load example** starts with the new Ø2 × 4 mm cylinder.
+
+## Jet and film dimensions
+
+The jet is a vertical cylinder around the **tool datum**, independent of the cathode and sleeve shape. For the Ø2 mm cylinder, a jet radius of 1.5 mm reaches 0.5 mm past the tool surface. With 0.75 mm film spread, the outer wetted radius is 2.25 mm from the axis. Film depth controls how far from the metal surface this additional liquid extends. Solid cells, masks and sleeves still exclude liquid.
+
+The optional `film_spread` setting is in mm. Zero confines liquid to the jet footprint. Blank or null adds one jet radius, preserving the previous automatic spread. This is a geometric wetting estimate. The model does not solve fluid flow. In window mode the grid can clip the specified footprint, so compare runs at larger margins.
 
 ## What the process controls change
 
 | Control | Meaning in this model |
 | --- | --- |
 | Bath | All unobstructed space is potentially conductive. Only liquid regions connected to both electrodes carry current. |
-| Jet radius [mm] | Radius of a vertical liquid cylinder centered at the tool datum. The surrounding surface film can reach twice this radius. |
+| Jet radius from axis [mm] | Distance from the local tool origin to the edge of the vertical liquid cylinder. |
+| Film spread beyond jet [mm] | Additional radial distance outside the cylinder. Blank adds one jet radius. |
 | Film depth [mm] | Maximum cell-center distance from stock for the wetted surface layer. Film-only mode has no central jet. |
 | Conductivity [S/m] | Constant bulk conductivity κ throughout the liquid. Use the measured value at operating temperature when possible. |
 | Voltage [V] | Potential difference across both modeled interfaces and the liquid. G-code S words do not change this value. |
@@ -91,7 +107,7 @@ K = \frac{1000 \eta M}{\rho z F} \quad [\mathrm{mm^3/C}]
 
 Here η is current efficiency, M is molar mass, ρ is density, z is valence and F is approximately 96,485 C/mol. Multiplying K by the qualifying charge gives volume loss. If the threshold is zero, summing mean segment current times the change in elapsed seconds over the CSV should reproduce the reported loss after multiplication by K. A nonzero threshold excludes some current from removal.
 
-The controller splits motion at up to one pitch per segment, or half a pitch near depth and gap changes. It uses local recession and the approach direction to limit feed and can retry a segment more slowly. Recession accumulates even before a complete voxel disappears. Partly occupied cells remain obstacles until empty. In window mode the outside of the box also limits the reported clearance, so an open-air rapid can show a finite lower bound.
+The controller samples motion at up to one pitch per internal step, or half a pitch near depth and gap changes. It uses local recession and the approach direction to limit feed and can retry a segment more slowly. Recession accumulates even before a complete voxel disappears. Partly occupied cells remain obstacles until empty. In window mode the outside of the box also limits the reported clearance, so an open-air rapid can show a finite lower bound.
 
 **Read the outputs together.** The time column is cumulative. Current is a segment mean, while peak density is a local maximum. The gap column bounds one segment, and the minimum column tracks the lowest bound so far. The surface is the 50% fill contour. Rounding at the contour can produce a difference between STL volume and the fractional removal ledger.
 

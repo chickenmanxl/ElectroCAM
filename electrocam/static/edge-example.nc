@@ -1,5 +1,5 @@
 %
-(Nominal 8 x 5 mm wall, use Inside with 1.9 mm tip and 2.2 mm example slot)
+(Nominal 8 x 5 mm wall, use Inside with 2 mm tip and 2.2 mm example slot)
 G21 G90 G17 G94
 T1 M6
 S1000 M3

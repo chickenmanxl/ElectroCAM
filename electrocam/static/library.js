@@ -61,6 +61,7 @@ export function setupLibrary({fields,files,state,settings,restore,save,pause}){
   }
   function apply(values,calibrationName){
     const keys=calibrationName?calibratedKeys:Object.keys(controls)
+    if(!('filmSpread' in values))$('filmSpread').value=''
     if(!calibrationName){
       const n=Number(values.threads||0)
       $('threads').value='0'
@@ -191,6 +192,10 @@ export function setupLibrary({fields,files,state,settings,restore,save,pause}){
       active.settings=null
     }
     if(kind==='settings')active.settings=item
+    if(kind==='project'&&!('exampleTool' in item.controls)){
+      $('exampleTool').value='stepped'
+      $('segmentLength').value=''
+    }
     apply(item.controls,kind==='calibration'?item.name:null)
     $('library').close()
     await restore(kind==='project'?item:null,active.project?.name)
@@ -207,7 +212,7 @@ export function setupLibrary({fields,files,state,settings,restore,save,pause}){
     if(kind==='project'){
       data.code=$('code').value
       if($('includeResult').checked&&state().token){
-        data.settings=settings()
+        data.settings=state().replaySettings||settings()
         data.run=state().token
       }
       for(const [role,file] of Object.entries(files))body.append(role,file)

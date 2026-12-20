@@ -27,16 +27,18 @@ function icon(k,size=17){
 }
 document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon))
 const view=viewer(), files={}, fields={}, monitor=createMonitor(save)
-let lastDraw=0
+let lastDraw=0, replaySettings=null
 let defaults, job, rows=[], result, current=0, timer, controller, speed=1, token, library
 const roles=[
   ['stock','Workpiece','cube','#94bddf','Example · 12 × 8 × 2 mm'],
-  ['tool','Active cathode','tool','#ffab65','Example · Stepped tool'],
+  ['tool','Active cathode','tool','#ffab65','Example · Ø2 × 4 mm cylinder'],
   ['mask','Fixed mask','mask','#b79aff','Optional · Add model'],
   ['sleeve','Tool insulation','sleeve','#60d9bf','Optional · Add model']
 ]
 function models(){
   $('models').replaceChildren()
+  $('legacyChoice').hidden=!!files.tool||$('exampleTool').value!=='stepped'
+  roles[1][4]=$('exampleTool').value==='stepped'?'Legacy · Stepped tool':'Example · Ø2 × 4 mm cylinder'
   for(const [role,title,symbol,color,fallback] of roles){
     const optional=role==='mask'||role==='sleeve',empty=optional&&!files[role]
     const div=document.createElement('div')
@@ -48,7 +50,11 @@ function models(){
     const input=div.querySelector('input')
     div.querySelector('.file').onclick=()=>input.click()
     input.onchange=()=>{
-      if(input.files.length){files[role]=input.files[0];models();dirty()}
+      if(input.files.length){
+        files[role]=input.files[0]
+        if(role==='tool'){$('tipDiameter').value='';setDialect()}
+        models();dirty()
+      }
     }
     const toggle=div.querySelector('.toggle')
     let visible=true
@@ -60,7 +66,11 @@ function models(){
     if(files[role]){
       const clear=document.createElement('button')
       clear.title=optional?'Remove':'Restore example model';clear.innerHTML=icon('close')
-      clear.onclick=()=>{delete files[role];models();dirty()}
+      clear.onclick=()=>{
+        delete files[role]
+        if(role==='tool'){$('tipDiameter').value=$('exampleTool').value==='stepped'?'1.9':'2';setDialect()}
+        models();dirty()
+      }
       div.append(clear)
     }
     $('models').append(div)
@@ -79,7 +89,7 @@ function inputs(panel,labels){
 inputs('start',{x:'X',y:'Y',z:'Z'})
 inputs('grid',{pitch:'Voxel pitch',target:'Target gap',minimum:'Minimum gap'})
 inputs('padding',{margin:'Window margin [mm]'})
-inputs('wet',{conductivity:'Conductivity [S/m]',voltage:'Voltage [V]',radius:'Jet radius [mm]',thickness:'Film depth [mm]'})
+inputs('wet',{conductivity:'Conductivity [S/m]',voltage:'Voltage [V]',radius:'Jet radius from axis [mm]',thickness:'Film depth [mm]'})
 inputs('resistance',{anode_r:'Anode [µΩ·m²]',cathode_r:'Cathode [µΩ·m²]',film_r:'Passive film [µΩ·m²]',threshold:'Threshold [A/cm²]'})
 inputs('material',{mass:'Molar mass [g/mol]',density:'Density [g/cm³]',charge:'Valence',efficiency:'Efficiency [0–1]'})
 inputs('motion',{max_feed:'Feed cap [mm/min]',rapid:'Rapid [mm/min]'})
@@ -107,8 +117,16 @@ function preset(id,options,initial=''){
 function domain(){
   fields.radius.parentElement.hidden=$('domain').value!=='jet'
   fields.thickness.parentElement.hidden=$('domain').value==='bath'
+  $('spreadControl').hidden=$('wetExtent').hidden=$('domain').value!=='jet'
+  const radius=+fields.radius.value
+  const spread=$('filmSpread').value===''?radius:+$('filmSpread').value
+  $('wetExtent').textContent='Measured from the tool axis. Outer film radius '+Number((radius+spread).toFixed(4))+
+    ' mm. Depth controls thickness above the stock. Zero spread stops at the jet edge.'
 }
 $('domain').onchange=domain
+fields.radius.addEventListener('input',domain)
+$('filmSpread').oninput=domain
+$('exampleTool').onchange=()=>{$('tipDiameter').value='2';setDialect();models()}
 function tab(id){
   document.querySelectorAll('[data-tab]').forEach(el=>{
     el.classList.toggle('selected',el.dataset.tab===id)
@@ -129,6 +147,16 @@ function settings(){
     else obj[key]=+el.value
   }
   if(+$('threads').value)obj.threads=+$('threads').value
+  for(const [key,id] of [['segment_length','segmentLength'],['film_spread','filmSpread']]){
+    const input=$(id)
+    if(id==='filmSpread'&&obj.domain!=='jet')continue
+    if(!input.checkValidity()){
+      tab(input.closest('section').id);input.reportValidity()
+      throw Error('Check '+input.parentElement.textContent.trim())
+    }
+    if(input.value!=='')obj[key]=input.valueAsNumber
+  }
+  if(!files.tool)obj.example_tool=$('exampleTool').value
   return obj
 }
 function status(text,color='var(--teal)'){
@@ -137,7 +165,7 @@ function status(text,color='var(--teal)'){
 function dirty(){
   monitor.clear()
   pause()
-  result=null;rows=[];current=0;job=null;token=null
+  result=null;rows=[];current=0;job=null;token=null;replaySettings=null
   $('pilotKey').hidden=$('edgeKey').hidden=$('report').hidden=true
   $('cost').hidden=$('scopeStatus').hidden=true
   $('menu').hidden=$('output').hidden=$('message').hidden=true
@@ -162,7 +190,8 @@ function resetFeedback(){
 function resetSource(dialect){
   resetFeedback()
   $('edgeSide').value='off'
-  $('tipDiameter').value=$('measurement').value=''
+  $('tipDiameter').value=files.tool?'':$('exampleTool').value==='stepped'?'1.9':'2'
+  $('measurement').value=''
   $('calibration').value='side_overcut'
   $('dialect').value=dialect;setDialect()
   $('powerZ').value=$('retractZ').value=''
@@ -182,7 +211,6 @@ async function loadExample(type){
     library.reset();library.clearReadings();resetSource('mill');$('code').value=example;dirty()
     if(type!=='milling'){
       $('edgeSide').value='inside'
-      $('tipDiameter').value='1.9'
       $('calibration').value='slot_width'
       $('measurement').value='2.2'
       if(type==='field'){
@@ -210,6 +238,9 @@ $('codeFile').onchange=async e=>{
 async function reset(startup=false){
   library.reset();library.clearReadings()
   for(const k in files)delete files[k]
+  $('exampleTool').value='cylinder'
+  $('segmentLength').value='1'
+  $('filmSpread').value=''
   models()
   resetSource("mill")
   const s=defaults.settings
@@ -291,6 +322,7 @@ function accept(data,replay){
     $('cost').hidden=false
     $('cost').textContent=count(job.shape)+' solve grid cells'+
       (job.window?' · '+count(job.export_shape)+' at export':'')
+    if(job.spacing)$('cost').textContent+=' · '+Number(job.spacing.toFixed(4))+' mm segment target'
     if(data.gap<+fields.minimum.value){
       throw Error('Initial gap is below the minimum. Check the tool start, pitch and coordinate frames.')
     }
@@ -361,6 +393,8 @@ async function restore(item,name){
   if(item?.run){
     try{
       const cfg=settings()
+      // Old results predate the explicit built-in tool choice.
+      if(!('example_tool' in item.settings))delete cfg.example_tool
       if(JSON.stringify(cfg)!==JSON.stringify(item.settings)){
         throw Error('The saved inputs have changed. Run again to refresh the results.')
       }
@@ -396,7 +430,7 @@ async function execute(task,replay=null){
     await consume(response,task,replay)
     monitor.complete()
     status(replay?'Saved simulation':task==='run'?'Simulation complete':'Preview ready')
-    if(replay)token=replay.run
+    if(replay){token=replay.run;replaySettings=replay.settings}
   }catch(err){
     controller.abort()
     result=null;token=null;$('export').disabled=true;$('output').hidden=true
@@ -410,6 +444,7 @@ async function execute(task,replay=null){
 }
 function switchView(showStatus){
   $('monitor').hidden=!showStatus
+  if(showStatus)monitor.scroll()
   for(const [id,selected] of [['showStatus',showStatus],['show3d',!showStatus]]){
     $(id).classList.toggle('selected',selected)
     $(id).setAttribute('aria-pressed',String(selected))
@@ -456,7 +491,7 @@ $('csv').onclick=()=>{
   save([header,...rows.map(r=>[r.line,r.mode,Number(r.powered),...r.end,r.mode==='G0'?job.rapid:r.feed,r.elapsed,r.gap,r.minimum,r.amps,r.peak,r.removed,r.active,r.residual,r.solves,...(r.adjustment||[0,0,0])].join(','))].join('\n'),'csv')
 }
 setupPost(()=>({job,rows,result}),save)
-library=setupLibrary({fields,files,settings,restore,save,pause,state:()=>({rows,result,token})})
+library=setupLibrary({fields,files,settings,restore,save,pause,state:()=>({rows,result,token,replaySettings})})
 try{
   defaults=await (await fetch('api/defaults')).json()
   threadChoices(defaults.limits)

@@ -29,6 +29,9 @@ class Settings(BaseModel):
     retract_z: float | None = None
     dwell_ms: bool = False
     power_dwell: bool = False
+    example_tool: Literal["cylinder", "stepped"] = "cylinder"
+    segment_length: float | None = Field(None, ge=.001, le=100000)
+    film_spread: float | None = Field(None, ge=0, le=100000)
     threads: int = Field(0, ge=0, le=64)
     pitch: float = Field(.25, ge=.001, le=50)
     scope: Literal["full", "window"] = "full"
@@ -73,6 +76,10 @@ class Settings(BaseModel):
         return self
 
     @property
+    def film_radius(self):
+        return self.radius + (self.radius if self.film_spread is None else self.film_spread)
+
+    @property
     def mm3_per_coulomb(self):
         return 1000*self.efficiency*self.mass/(self.density*self.charge*FARADAY)
 
@@ -87,6 +94,7 @@ class FieldSolution:
     residual: float
     iterations: int = 0
     threads: int = 1
+    dissolving: np.ndarray | None = None
 
 
 def electrolyte(grid, stock, tool, blocked, pos, cfg):
@@ -96,12 +104,13 @@ def electrolyte(grid, stock, tool, blocked, pos, cfg):
     if not stock.any():
         return np.zeros_like(stock)
     p = grid.pitch
-    film = ndimage.distance_transform_edt(~stock)*p <= cfg.thickness
+    film = (ndimage.distance_transform_edt(~stock)*p <= cfg.thickness
+            if cfg.domain == "film" or cfg.film_spread != 0 else False)
     if cfg.domain == "film":
         return free & film
     x, y = [(grid.origin[i]+np.arange(grid.shape[i])*p-pos[i]) for i in (0, 1)]
     r2 = x[:, None, None]**2 + y[None, :, None]**2
-    return free & ((r2 <= cfg.radius**2) | (film & (r2 <= (2*cfg.radius)**2)))
+    return free & ((r2 <= cfg.radius**2) | (film & (r2 <= cfg.film_radius**2)))
 
 
 def solve(stock, tool, wet, cfg, previous=None):
@@ -180,38 +189,49 @@ def solve(stock, tool, wet, cfg, previous=None):
     rate = np.bincount(face, weights=current, minlength=stock.size).reshape(stock.shape)
     rate *= cfg.mm3_per_coulomb / cfg.pitch**3
     return FieldSolution(potential, rate, float(amps), float(ja.max()/1e4), n, float(residual),
-                         iterations, threads)
+                         iterations, threads, np.flatnonzero(rate))
 
 
-def erode(fill, rate, duration, mask=None):
-    """Conservative update limited to 0.3 cells. Share spill with adjacent metal."""
-    peak = float(rate.max())
-    if not peak:
+def erode(fill, rate, duration, mask=None, active=None):
+    """Touch only dissolving cells and immediate neighbors receiving spill."""
+    if active is None:
+        active = np.flatnonzero(rate)
+    if not len(active):
         return duration
-    dt = min(duration, .3/peak)
-    trial = fill-rate*dt
-    depleted = np.argwhere(trial < 0)
-    if len(depleted):
-        # Redistribute only over face neighbors with capacity. If any transfer
-        # cannot be local, shorten this step to the first depletion instead.
-        for xyz in depleted:
-            adj = xyz + NEIGHBORS
-            adj = adj[np.all((adj >= 0) & (adj < fill.shape), axis=1)]
-            if mask is not None:
-                adj = adj[~mask[tuple(adj.T)]]
-            neighbors = tuple(adj.T)
-            capacity = np.maximum(trial[neighbors], 0)
-            total = capacity.sum()
-            spill = -trial[tuple(xyz)]
-            if total < spill:
-                changing = rate > 0
-                dt = float(np.min(fill[changing]/rate[changing]))
-                trial = fill-rate*dt
-                break
-            trial[neighbors] -= capacity*(spill/total)
-            trial[tuple(xyz)] = 0
-    trial[trial < 1e-12] = 0
-    fill[:] = trial
+    rates = rate.flat[active]
+    dt = min(duration, .3/float(rates.max()))
+    original = fill.flat[active]
+    trial = original-rates*dt
+    depleted = active[trial < 0]
+    trial[trial < 1e-12] = 0.
+    fill.flat[active] = trial
+    if not len(depleted):
+        return dt
+    # Keep a small undo log for a failed redistribution. Reverse order
+    # handles cells shared by more than one depleted face.
+    undo = []
+    for index in depleted:
+        xyz = np.unravel_index(index, fill.shape)
+        adj = xyz + NEIGHBORS
+        adj = adj[np.all((adj >= 0) & (adj < fill.shape), axis=1)]
+        if mask is not None:
+            adj = adj[~mask[tuple(adj.T)]]
+        neighbors = tuple(adj.T)
+        capacity = fill[neighbors]
+        total = capacity.sum()
+        spill = rate[xyz]*dt-original[np.searchsorted(active, index)]
+        if total < spill:
+            for coords, before in reversed(undo):
+                fill[coords] = before
+            dt = float(np.min(original/rates))
+            trial = original-rates*dt
+            trial[trial < 1e-12] = 0.
+            fill.flat[active] = trial
+            break
+        undo.append((neighbors, capacity))
+        after = capacity-capacity*(spill/total)
+        after[after < 1e-12] = 0.
+        fill[neighbors] = after
     return dt
 
 

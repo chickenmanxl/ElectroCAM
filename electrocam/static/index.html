@@ -31,6 +31,7 @@
       <section id="assembly">
         <h3>Geometry <small>mm</small></h3>
         <div id="models"></div>
+        <label id="legacyChoice" hidden>Built-in cathode<select id="exampleTool"><option value="cylinder">Ø2 mm cylinder</option><option value="stepped">Legacy stepped tool</option></select></label>
         <p class="hint">STEP, STL, 3MF or OBJ · Closed solids</p>
         <hr>
         <h3>Tool start <small>mm</small></h3>
@@ -43,6 +44,8 @@
           <option value="window">Moving tool window</option>
         </select></label>
         <div class="fields" id="grid"></div>
+        <label id="lengthControl">Target segment length [mm]<input id="segmentLength" type="number" min="0.001" max="100000" step="any" placeholder="Automatic · voxel pitch"></label>
+        <p class="hint">Groups straight motion at the same feed. Gap checks still run at voxel scale. Set the maximum per pass in Settings.</p>
         <div class="fields" id="padding" hidden></div>
         <p class="hint" id="regionHelp"></p>
         <div id="cost" hidden></div>
@@ -56,6 +59,8 @@
         <label>Conductivity preset at 20 °C<select id="solution"></select></label>
         <label>Wetting model<select id="domain"><option value="bath">Submerged bath</option><option value="jet">Local jet + film</option><option value="film">Surface film</option></select></label>
         <div class="fields" id="wet"></div>
+        <label id="spreadControl" hidden>Film spread beyond jet [mm]<input id="filmSpread" type="number" min="0" max="100000" step="any" placeholder="Auto · one extra jet radius"></label>
+        <p class="hint" id="wetExtent" hidden></p>
         <p class="hint">Salt presets set conductivity only. Use a measured value for other concentrations or temperatures.</p>
         <hr><h3>Electrode interfaces</h3>
         <div class="fields" id="resistance"></div>
@@ -166,8 +171,12 @@
           <div><h3>Solver <small id="engine"></small></h3><dl id="solverStats"></dl></div>
           <div><h3>Model <small id="pitch"></small></h3><dl id="modelStats"></dl></div>
         </div>
-        <div class="logHead"><h3>Activity log</h3><button id="logDownload">Save log</button></div>
-        <ol id="events" role="log" aria-label="Run events"></ol>
+        <div class="logHead"><h3>Activity log</h3>
+          <button id="expandLog" aria-pressed="false">Expand</button>
+          <button id="followLog" aria-pressed="true">Follow latest</button>
+          <button id="logDownload">Save log</button>
+        </div>
+        <ol id="events" tabindex="0" role="log" aria-label="Run events"></ol>
         <p class="hint">CPU is per core (100% = one core). RAM is worker resident memory. Peaks are sampled. Path progress excludes time spent in dwells and mesh export.</p>
       </div>
     </div>
@@ -298,7 +307,7 @@
   <p>Enter the actual starting XYZ. Set the voxel pitch smaller than your minimum gap and resolve thin features with multiple cells. Check the preview, then run and inspect the full path. Orange or red warnings block export.</p>
   <p>For Fusion, use a three-axis Grbl post with Clearance Height retracts. Open the file under G-code, verify the import summary and choose Export → Klipper after the simulation. Use motion only with power physically isolated for initial checks.</p>
   <p>Feed is capped at the programmed value. The minimum shown during a run is a conservative swept bound for the voxel model. The timeline shows the individual segment bound. The preview shows only the initial gap.</p>
-  <p>Bath fills free space. Jet wets a vertical cylinder at the tool origin with surface spread up to twice its radius. Film wets only the region within the specified thickness of the stock.</p>
+  <p>Bath fills free space. Jet radius is measured from the tool axis. Film spread adds radial reach outside the jet. Blank adds one jet radius. Film wets only the region within the specified thickness of the stock.</p>
   <p><b>Simulation only.</b> Material properties are illustrative. Verify controller syntax, power timing and clearance independently. The model cannot prevent real shorts.</p>
   <button class="primary" id="closeGuide">Close</button>
 </dialog>

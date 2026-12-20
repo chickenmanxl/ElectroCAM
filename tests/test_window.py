@@ -24,7 +24,7 @@ class SelectiveTests(unittest.TestCase):
         stock = cube(-25, 25, -25, 25, -10, 0)
         cfg = Settings(scope="window", start=(0, 0, 1), pitch=.1, domain="jet")
         job = Assembly(cfg, "G1 X.2 F10", {"stock": stock})
-        self.assertEqual(job.grid.shape, (64, 64, 74))
+        self.assertEqual(job.grid.shape, (54, 54, 74))
         self.assertGreater(math.prod(job.window.export_grid.shape), 25_000_000)
         rows = list(job.run())
         done = rows[-1]

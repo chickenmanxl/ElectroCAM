@@ -1,5 +1,6 @@
 """World-aligned tool window with persistent sparse edits to stock."""
 import math
+from copy import copy
 
 import numpy as np
 
@@ -46,11 +47,36 @@ class StockWindow:
         return fill
 
     def load(self, anchor):
-        self.grid.lower = self.offset + anchor
-        self.baseline = self.read(self.grid)
-        mask = (self.grid.voxelize(self.meshes["mask"], allow_empty=True)
-                if "mask" in self.meshes else np.zeros(self.grid.shape, bool))
-        return self.baseline.copy(), mask
+        new = self.offset + anchor
+        delta = new-self.grid.lower
+        shape = np.array(self.grid.shape)
+        self.grid.lower = new
+        if not hasattr(self, "baseline") or np.any(np.abs(delta) >= shape):
+            self.baseline = self.read(self.grid)
+            self.mask = (self.grid.voxelize(self.meshes["mask"], allow_empty=True)
+                         if "mask" in self.meshes else np.zeros(self.grid.shape, bool))
+        else:
+            # Preserve the committed overlap, rasterize only newly exposed slabs.
+            lo, hi = np.maximum(-delta, 0), shape-np.maximum(delta, 0)
+            dst = tuple(map(slice, lo, hi))
+            src = tuple(map(slice, lo+delta, hi+delta))
+            base, mask = np.empty_like(self.baseline), np.empty_like(self.mask)
+            base[dst], mask[dst] = self.baseline[src], self.mask[src]
+            for axis in np.flatnonzero(delta):
+                start, stop = np.zeros(3, int), shape.copy()
+                start[:axis], stop[:axis] = lo[:axis], hi[:axis]
+                if delta[axis] > 0:
+                    start[axis] = hi[axis]
+                else:
+                    stop[axis] = lo[axis]
+                region = tuple(map(slice, start, stop))
+                slab = copy(self.grid)
+                slab.lower, slab.shape = new+start, tuple(map(int, stop-start))
+                base[region] = self.read(slab)
+                mask[region] = (slab.voxelize(self.meshes["mask"], allow_empty=True)
+                                if "mask" in self.meshes else False)
+            self.baseline, self.mask = base, mask
+        return self.baseline.copy(), self.mask
 
     def save(self, fill):
         changed = np.argwhere(fill != self.baseline)

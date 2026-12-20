@@ -18,15 +18,31 @@ These limits apply to all users of the host. Anyone with access to the app can c
 1. Load the models and program. Select **Assembly → Moving tool window** for a large part and try a short representative cut at your intended pitch. A wide bath can need a larger margin than a local jet. [Check the margin and pitch](process.md) against current, clearance and removal.
 2. Click **Update preview → Status**. Check stock dimensions, triangle count, grid dimensions and cell counts. The model panel shows the padded calculation grid and the grid needed for final STL extraction. A unit error can make either count enormous.
 3. Click **Run simulation**. You can switch between **3D preview** and **Status** without stopping the job. The progress bar measures distance along the current pass. A dwell takes time without moving the bar. Variable overcut and automatic Z use a measurement pass, then a fresh corrected pass. Counters restart for the second pass. Rebuilding the stock and writing the mesh can continue after the path reaches 100%.
-4. Use **Save log** for the current statistics and up to 200 recent events. **Export → Segment data** gives the completed path in CSV. Save the project with results to reopen its recorded statistics. Older saved runs may lack resource samples.
+4. Use **Save log** for current statistics and the full event history of this run. **Export → Segment data** gives the completed path in CSV. Save the project with results to reopen its recorded statistics. Older saved runs may lack resource samples.
 
 **Worker time** measures elapsed seconds in the simulation worker after startup, shown as minutes and seconds. The top **Simulated time** is motion and dwell time on the path. Worker CPU is sampled across all worker threads, so 250% is about 2.5 cores. RAM shows resident memory of that process. Both readings exclude the browser, web server and other jobs on the VM. After completion the readings show the last sample. The peak is the highest sample, so brief memory spikes can be missed. For the whole container, run `sudo docker compose stats electrocam` in the checkout.
 
 **Solver** shows the active liquid cells, thread count, conjugate gradient iterations and relative residual for the latest completed field. Only liquid connected to both electrodes enters this solve. A new field can be in progress while the previous field's statistics are visible. A high iteration count indicates more work per field. More threads do not reduce the number of physical steps required.
 
+## Reading the activity log
+
+Open **Status → Expand** for a larger terminal view. New lines appear at the bottom. Scrolling up pauses automatic scrolling. Select **Follow latest** to return to the newest entry. The screen retains the most recent 1,000 entries. **Save log** includes earlier entries too.
+
+![Expanded activity log during a sample run](activity-log.png)
+
+- The opening entries describe each model, grid, process, target spacing and resource limits. During long calculations the worker reports the current operation, source line, CPU and memory.
+- Each output segment records its source line, endpoint, length, power, feed or dwell, simulated time, conservative gap, removal and electrical statistics. Correction vectors appear on the revised pass. Counts marked with a plus sign are new field solves for this segment. A cache hit reuses a field, including the common lookup between feed planning and integration.
+- **Pass time [s]** reports cumulative measured time in clearance queries, field construction and solve, dissolution updates, window shifts and playback mesh extraction. Other costs include import, feed planning, output encoding and final mesh export. A segment can contain many internal samples even if the feed stays constant.
+
+### Why CPU usage varies
+
+Electrical solves share work across OpenMP threads. Clearance searches first reject tool surface points whose distance to the stock bounding box already exceeds a known nearest distance. Large remaining batches can use several CPU threads. Tiny searches, sequential feed decisions, voxel bookkeeping and portions of geometry processing can still occupy a single CPU. Additional cores help most when large field solves dominate.
+
+Dissolution touches only cells with nonzero removal rates and any immediate neighbors receiving excess loss. Fractional loss alone leaves the electrical boundary in place. The solver can reuse the field at the same snapped tool position while solid occupancy and masks stay unchanged. After a window shift it keeps overlapping voxels, samples incoming slices and can reuse the previous local potential as an initial guess. A changed interface still requires new connectivity checks and a coupled solve across the connected liquid. Some operations still scan the local grid, and STL export reconstructs the full workpiece once.
+
 ## Why there are separate limits
 
-The defaults are engineering budgets for a small shared installation. They are neither physical constants nor guaranteed fits. Memory also depends on the fraction of wet cells, CAD complexity, number of edited tiles and surface area. Halving pitch at fixed dimensions gives roughly **8×** as many grid cells and often **2×** as many path segments, even before extra iterations and retries.
+The defaults are engineering budgets for a small shared installation. They are neither physical constants nor guaranteed fits. Memory also depends on the fraction of wet cells, CAD complexity, number of edited tiles and surface area. Halving pitch at fixed dimensions gives roughly **8×** as many grid cells and often **2×** as many internal motion samples, even before extra iterations and retries.
 
 | Setting | Default | What consumes it |
 | --- | ---: | --- |
@@ -40,7 +56,7 @@ The defaults are engineering budgets for a small shared installation. They are n
 | Maximum solver threads | 4 | Host ceiling for the OpenMP field solve. CPU affinity and a visible cgroup v2 CPU quota can lower it. |
 | `ELECTROCAM_SOLVER` (Compose) | auto | Load OpenMP if available and fall back to SciPy otherwise. Use `scipy` for reference runs or `openmp` to require the compiled kernel. |
 
-At 0.1 mm, a 50 × 50 × 10 mm block has **25 million** unpadded stock cells. The example cathode with a 1.5 mm margin uses **303,104** local cells. Export uses **506 × 506 × 106 = 27,139,816** padded cells. Reducing the margin cannot fix an export overrun. At 0.05 mm the same stock alone has 200 million cells. Check available memory and triangle count before attempting a rebuild at that pitch.
+At 0.1 mm, a 50 × 50 × 10 mm block has **25 million** unpadded stock cells. The example cathode with a 1.5 mm margin uses **215,784** local cells. Export uses **506 × 506 × 106 = 27,139,816** padded cells. Reducing the margin cannot fix an export overrun. At 0.05 mm the same stock alone has 200 million cells. Check available memory and triangle count before attempting a rebuild at that pitch.
 
 The request size (32 MiB), source size (500,000 characters), expanded program (10,000 blocks) and triangle limits (1 million per input, 2 million final) bound parsing, CAD import, meshing and transfer costs independently. These stay fixed. The 24 MB playback mesh budget limits intermediate surface snapshots. It leaves the erosion calculation and final STL resolution unchanged.
 

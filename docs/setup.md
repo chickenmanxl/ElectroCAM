@@ -148,7 +148,7 @@ This short software check exercises voxelization, the field solve, material remo
    G1 X-3.25 F10
    ```
 
-4. Click **Update preview**, then **Run simulation**. Wait for **Simulation complete**. With the default example settings, this test removed about **0.065 mm³** in simulation. Look for a positive value and an enabled playback slider. Check that **Export → Final mesh** downloads an STL.
+4. Click **Update preview**, then **Run simulation**. Wait for **Simulation complete**. With the default example settings, this test removed about **0.067 mm³** in simulation. Look for a positive value and an enabled playback slider. Check that **Export → Final mesh** downloads an STL.
 5. Open **Projects**, name the job `First coupon`, leave **Include simulation, playback and exports** checked and select **Save project**. Wait for confirmation.
 6. Reload the page and choose **Projects → First coupon → Open**. The status should read **Saved simulation**. Scrub the timeline to verify playback. The starting example on page load is normal. Saved projects open from the list.
 

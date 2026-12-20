@@ -14,6 +14,9 @@ with sync_playwright() as p:
     page.click("#showStatus")
     assert "Input triangles" in page.inner_text("#modelStats")
     page.click("#show3d")
+    assert "Ø2 × 4 mm cylinder" in page.inner_text("#models")
+    assert page.input_value("#segmentLength") == "1"
+    page.fill("#segmentLength", "0.1")
     page.select_option("#threads", "1")
     page.select_option("#scope", "window")
     page.locator("#grid input").first.fill("0.1")
@@ -25,6 +28,8 @@ with sync_playwright() as p:
     page.locator("#material input").first.fill("63.5")
     assert page.locator("#metal").input_value() == ""
     page.select_option("#domain", "jet")
+    page.fill("#filmSpread", "0.3")
+    assert "2.5 mm" in page.inner_text("#wetExtent")
     page.click('[data-tab="program"]')
     page.fill("#code", "G1 X-3.3 F10")
     page.click("#preview")
@@ -40,10 +45,18 @@ with sync_playwright() as p:
     assert "OpenMP" in page.inner_text("#engine")
     assert "MiB" in page.inner_text("#peakRam")
     assert page.inner_text("#percent") == "100%"
-    assert "303,104" in page.inner_text("#modelStats")
+    assert "215,784" in page.inner_text("#modelStats")
     with page.expect_download() as log:
         page.click("#logDownload")
-    assert "segment 1" in log.value.path().read_text()
+    text = log.value.path().read_text()
+    assert text.index("segment 1") < text.index("segment 2") < text.rindex("Run finished")
+    assert "CG iterations" in text and "swept gap" in text and "film radius 2.5" in text
+    page.click("#expandLog")
+    page.wait_for_function("() => {const e=document.querySelector('#events');return e.scrollHeight-e.clientHeight-e.scrollTop<2}")
+    page.locator("#events").press("Home")
+    page.wait_for_function("document.querySelector('#followLog').getAttribute('aria-pressed')==='false'")
+    page.click("#followLog")
+    page.click("#expandLog")
     page.click("#show3d")
     page.click("#export")
     with page.expect_download() as event:
@@ -103,7 +116,7 @@ with sync_playwright() as p:
     assert page.locator("#edgeKey").is_visible()
     page.select_option("#calibration", "side_overcut")
     assert not page.locator("#measurement").input_value()
-    page.fill("#measurement", "0.15")
+    page.fill("#measurement", "0.10")
     page.select_option("#edgeSide", "left")
     page.fill("#code", "G0 Y-2.6\nG1 X-3.25 F10\nG0 Z1.4")
     page.click("#run")

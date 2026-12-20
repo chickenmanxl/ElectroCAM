@@ -157,24 +157,27 @@ def read(name, data, pitch):
         return closed(reader.GetOutput())
 
 
-def demo(role):
+def demo(role, example_tool="cylinder"):
     if role == "stock":
         source = vtk.vtkCubeSource()
         source.SetBounds(-6, 6, -4, 4, -2, 0)
         source.Update()
         return closed(source.GetOutput())
-    # Turned cathode with a wider shoulder. Datum at the center of the flat tip.
+    # The old shoulder remains available for reopening earlier projects.
+    profile = ([(1., 0), (1., 4)] if example_tool == "cylinder" else
+               [(.95, 0), (.95, 1.6), (1.45, 1.95), (1.45, 4)])
     n = 48
     vertices = [(r*math.cos(i*math.tau/n), r*math.sin(i*math.tau/n), z)
-                for r, z in [(.95, 0), (.95, 1.6), (1.45, 1.95), (1.45, 4)]
+                for r, z in profile
                 for i in range(n)]
+    top = n*(len(profile)-1)
     faces = []
     for i in range(n):
         j = (i+1) % n
-        for k in range(0, 3*n, n):
+        for k in range(0, top, n):
             faces.extend([(k+i, k+j, k+j+n), (k+i, k+j+n, k+i+n)])
         if 0 < i < n-1:
-            faces.extend([(0, j, i), (3*n, 3*n+i, 3*n+j)])
+            faces.extend([(0, j, i), (top, top+i, top+j)])
     return triangles(vertices, faces)
 
 

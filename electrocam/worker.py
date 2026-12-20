@@ -37,7 +37,9 @@ def main():
         previous = now
         row = dict(kind="usage", rss=process.memory_info().rss, cpu=cpu)
         if job is not None:
-            row.update(line=job.line, solves=job.solves, field=job.last_field)
+            row.update(line=job.line, solves=job.solves, field=job.last_field,
+                       samples=job.substeps, hits=job.hits, retries=job.retries,
+                       activity=job.activity)
         emit(row)
 
     def heartbeat():
