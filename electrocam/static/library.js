@@ -63,6 +63,7 @@ export function setupLibrary({fields,files,state,settings,restore,save,pause}){
     const keys=calibrationName?calibratedKeys:Object.keys(controls)
     if(!('filmSpread' in values))$('filmSpread').value=''
     if(!calibrationName){
+      if(!('initialZLift' in values))$('initialZLift').value=''
       const n=Number(values.threads||0)
       $('threads').value='0'
       if(Number.isInteger(n)&&n>0&&n<=64&&!$('threads').querySelector('[value="'+n+'"]')){

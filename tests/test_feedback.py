@@ -21,6 +21,65 @@ def options(**kwargs):
 
 
 class FieldTests(unittest.TestCase):
+    def test_serpentine_starts_on_stock_edge(self):
+        cfg = options(start=(-6,-4,1.2), edge_side="wall_right", pitch=.1,
+                      minimum=.1, target=.25, segment_length=1, tip_diameter=2,
+                      side_overcut=1.5, wall_depth=1, conductivity=7.01)
+        code = "(Serpentine)\nG21 G90 G17 G94\nM3\nG1 Z-1 F2\nX2 F2\nG3 X2 Y4 I0 J4\nG1 X-3.5 F5\nM5\nG0 Z1.5\nM30"
+        job = Assembly(cfg, code, {})
+        np.testing.assert_allclose(job.plan.points[2], [-6,-1.5,-.75])
+        np.testing.assert_allclose(job.plan.points[7], [-1.03835722,-1.5,-.75])
+        # A uniform 0.9 mm recess exercises the actual measurement stations
+        # without running thousands of field solves in the unit test.
+        job.fill[:, :, -job.grid.lower[2]-9:] = 0
+        end = next(iter(job.plan.sections))
+        job.plan.measure(job, end, True)
+        job.plan.corrected()
+        self.assertAlmostEqual(job.plan.points[2,2], -.85)
+        self.assertEqual(job.plan.stats["missing"], 0)
+
+    def test_boundary_interpolation_excludes_air_but_preserves_breakthrough(self):
+        for scope in ("full", "window"):
+            cfg = Settings(scope=scope, start=(-6, -4, .75), pitch=.25, margin=3)
+            job = Assembly(cfg, "G1 X-5 F2", {})
+            i,j,k = np.rint(np.array([-6,-4,0])/cfg.pitch).astype(int)-job.grid.lower
+            job.fill[i, j, k-1] = .5
+            surface = Heights(job)
+            points = np.array([[-6,-4], [-6,-3.75], [-5.75,-3.75],
+                               [-6.001,-4], [-5.875,-4.001]])
+            result = surface.sample(points)
+            np.testing.assert_allclose(result[:3], [[-.125,.125],[-.0625,.0625],[-.03125,.03125]])
+            self.assertTrue(np.isnan(result[3:]).all())
+            job.fill[i,j,:] = 0
+            self.assertTrue(np.isnan(Heights(job).sample(points)).all())
+
+    def test_two_pass_cut_from_stock_edge(self):
+        cfg = options(start=(-6,-1.1,1.2), edge_side="wall_right", segment_length=1)
+        rows = list(Assembly(cfg, "G1 Z-.15 F4\nX-5.5 F5\nG0 Z1.5", {}).run())
+        self.assertEqual(rows[-1]["kind"], "done")
+        self.assertTrue(np.isfinite(rows[-1]["floor_error"]))
+        self.assertTrue(all(r["gap"] >= cfg.minimum-1e-9
+                            for r in rows if r["kind"] in ("planning", "step")))
+
+    def test_initial_lift_is_independent_of_gap_and_bounded_on_correction(self):
+        for params in [dict(initial_z_lift=.09), dict(initial_z_lift=1., auto_z=False)]:
+            with self.assertRaisesRegex(ValueError, "Initial Z lift"):
+                options(**params)
+        cfg = options(initial_z_lift=1, target=.25, minimum=.1, pitch=.1,
+                      correction_limit=.25, variable_overcut=False, edge_side="off",
+                      tip_diameter=None, side_overcut=None, start=(-6,-1.5,1.2))
+        job = Assembly(cfg, "G1 Z-1 F2\nX-5.5 F2\nG0 Z1.5", {})
+        self.assertEqual(job.plan.pilot[0].end[2], 0)
+        self.assertEqual(job.report["feedback"]["lift"], 1)
+        self.assertEqual(job.cfg.target, .25)
+        end = next(iter(job.plan.sections))
+        job.fill[:, :, -job.grid.lower[2]-1:] = 0
+        job.plan.measure(job, end, True)
+        self.assertAlmostEqual(job.plan.corrected()[0].end[2], -.25)
+        job.fill[:] = 0
+        with self.assertRaisesRegex(ValueError, "breakthrough near X-6.0000"):
+            job.plan.measure(job, end, False)
+
     def test_threshold_interpolation_and_missing_support(self):
         depth = np.array([[.3,.1,0], [.2,.2,.2], [0.,0.,0.], [.3,np.nan,0]])
         r = reach(depth, np.array([1.,1.2,1.4]), np.full(4,.15))

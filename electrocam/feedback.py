@@ -50,21 +50,25 @@ class Heights:
                 current = original.astype(float)
                 for box, tile in job.window.overlap(g):
                     np.copyto(current[box], tile, where=np.isfinite(tile))
-            z = surface_z(current, g)
-            self.cache[key] = np.stack((z, surface_z(original, g)-z), axis=-1)
+            # Keep the original height separately: an empty column may be
+            # exterior air or it may be a breakthrough during this pass.
+            self.cache[key] = np.stack((surface_z(current, g), surface_z(original, g)), axis=-1)
         return self.cache[key]
 
     def sample(self, xy):
-        # Require the whole interpolation footprint to be supported by stock.
+        # A station on a stock edge lies half a pitch from the last column
+        # center. Interpolate from the material side only, without extending
+        # the footprint beyond the original voxel faces.
         q = (xy-self.base.origin[:2])/self.pitch
         indices = np.floor(q).astype(int)
         uv = q-indices
         values = np.zeros((*xy.shape[:-1], 2))
+        weight = np.zeros(xy.shape[:-1])
+        supported = np.zeros(xy.shape[:-1], bool)
         for dx, dy in [(0,0), (0,1), (1,0), (1,1)]:
             ij = indices + (dx,dy)
             weights = np.prod(np.where([dx,dy], uv, 1-uv), axis=-1)
             valid = np.all((ij >= 0) & (ij < self.base.shape[:2]), axis=-1)
-            values[~valid & (weights > EPS)] = np.nan
             use = valid & (weights > EPS)
             if not np.any(use):
                 continue
@@ -74,7 +78,16 @@ class Heights:
             for i, key in enumerate(keys):
                 take = group == i
                 samples[take] = self.patch(tuple(key))[tuple((points[take] % self.size).T)]
+            metal = np.isfinite(samples[:, 1])
+            supported[use] |= metal & (np.abs(q[use]-points).max(axis=1) <= .5+EPS)
+            # Skip only original air. A depleted stock column must propagate
+            # its missing floor, even if an adjacent column survived.
+            samples[~metal] = 0.
             values[use] += samples * weights[use, None]
+            weight[use] += metal * weights[use]
+        self.supported = supported
+        values /= np.where(supported, weight, np.nan)[..., None]
+        values[..., 1] -= values[..., 0]
         return values
 
 
@@ -116,7 +129,7 @@ class Plan:
         self.cfg, self.edges = cfg, edges
         self.seed = report.get("compensation", {}).get("overcut", 0.)
         self.stats = report["feedback"] = dict(stage="pilot", xy=cfg.variable_overcut,
-            z=cfg.auto_z, limit=cfg.correction_limit, lift=cfg.target if cfg.auto_z else 0.,
+            z=cfg.auto_z, limit=cfg.correction_limit, lift=(cfg.initial_z_lift or cfg.target) if cfg.auto_z else 0.,
             wall_depth=cfg.wall_depth, clipped=0, missing=0)
         self.blocks, self.passes = [], {}
         pos = np.array(cfg.start)
@@ -168,7 +181,7 @@ class Plan:
                     raise ValueError("Automatic Z requires a separate vertical approach to the floor.")
                 if exit_at < len(self.nominal) and self.stacks[exit_at] != self.stacks[end]:
                     raise ValueError("Automatic Z requires a vertical retract before linking moves.")
-                self.z[section] = cfg.target
+                self.z[section] = self.stats["lift"]
         if cfg.auto_z:
             linked = np.isin(self.stacks, self.stacks[self.z > 0])
             for i, move in enumerate(self.blocks, 1):
@@ -223,11 +236,18 @@ class Plan:
         surface = Heights(job)
         xy = self.points[section,:2]
         floor, depth = surface.sample(xy).T
+        if cfg.auto_z and not np.all(np.isfinite(floor)):
+            missing = ~np.isfinite(floor)
+            x, y = xy[missing][0]
+            if not surface.supported[missing][0]:
+                raise ValueError(f"Automatic Z center outside stock near X{x:.4f} Y{y:.4f}. "
+                                 "Check the start, wall side and XY offset.")
+            raise ValueError(f"Automatic Z detected breakthrough near X{x:.4f} Y{y:.4f}. "
+                             f"No floor at {missing.sum()} of {len(xy)} stations. "
+                             "Increase the initial Z lift or use shallower passes.")
         if not np.any(depth > 1e-10):
             raise ValueError("No measurable dissolution under the pass. Check power, stock and process.")
         if cfg.auto_z:
-            if not np.all(np.isfinite(floor)):
-                raise ValueError("Automatic Z needs continuous stock below the center path. Check breakthrough.")
             error = self.nominal[section,2]-floor
             peak = float(np.max(np.abs(error)))
             if not pilot:
@@ -236,7 +256,7 @@ class Plan:
             self.stats["initial_error"] = max(self.stats.get("initial_error", 0), peak)
             # Positive error means the predicted floor is too low. Raise the tip.
             change = smooth(error, closed)
-            lower = max(-cfg.correction_limit, cfg.minimum-cfg.target)
+            lower = max(-cfg.correction_limit, cfg.minimum-self.stats["lift"])
             limited = np.clip(change, lower, cfg.correction_limit)
             self.stats["clipped"] += int(np.count_nonzero(change != limited))
             self.z[section] += limited

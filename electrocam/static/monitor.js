@@ -86,6 +86,7 @@ export function createMonitor(save){
     }
     event('Gap · minimum '+fmt(d.minimum_gap)+' mm · target '+fmt(d.target_gap)+' mm · feed cap '+
       fmt(d.max_feed)+' mm/min · requested threads '+(d.requested_threads||'Auto'))
+    if(d.initial_z_lift!=null)event('Automatic Z · initial lift '+fmt(d.initial_z_lift)+' mm above posted floor')
     event('Path · '+fmt(d.blocks)+' blocks · '+fmt(d.length)+' mm · segment target '+
       (d.spacing?fmt(d.spacing)+' mm':'pitch-based')+
       (d.spacing>d.requested+1e-8?' (raised from '+fmt(d.requested)+' mm to fit the segment cap)':''))

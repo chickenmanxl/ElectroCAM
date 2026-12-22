@@ -47,11 +47,11 @@ The [milling-to-Klipper guide](docs/klipper.md) covers the input dialect, safe-r
 In **G-code → Milling CAM**, choose either or both of these options. They default to off when you open a file.
 
 - **Variable overcut from simulation** needs an edge and cut side. The first simulation measures the width of the dissolved region toward the wall at your chosen depth. ElectroCAM adjusts the centerline along the pass. Enter a measured initial overcut if available or leave the radial value blank to start at zero.
-- **Automatic Z** interprets each level cutting Z as the desired finished floor in work coordinates. ElectroCAM starts one target gap above that floor and adjusts the lift according to the simulated depth error. This also works with a tool-center XY path. Leave it off for files that already specify cathode heights.
+- **Automatic Z** interprets each level cutting Z as the desired finished floor in work coordinates. By default ElectroCAM starts one target gap above that floor and adjusts the lift according to the simulated depth error. This also works with a tool-center XY path. Leave it off for files that already specify cathode heights.
 
 Try **G-code → Try variable XY + Z sample → Run simulation** with the default assembly. **Update preview** shows the starting estimate. A run measures dissolution and then simulates the revised path from fresh stock. Pink dashes show the nominal wall, amber dashes show the initial path, and the colored line shows the path used for export.
 
-Use flat passes with separate vertical approaches and retracts. Inspect the reported correction ranges, warnings, floor error and final surface before using any output. This is one bounded correction, so residual errors can remain or increase. Read the [setup, assumptions and worked example](docs/klipper.md#variable-overcut-and-automatic-z) before applying it to your own part.
+Use flat passes with separate vertical approaches and retracts. **Initial Z lift** defaults to the target gap. If a trial cuts through the stock, try a larger lift to start the electrode higher without changing the programmed floor or feed controller's gap settings. Inspect the reported correction ranges, warnings, floor error and final surface before using any output. This is one bounded correction, so residual errors can remain or increase. Read the [setup, assumptions and worked example](docs/klipper.md#variable-overcut-and-automatic-z) before applying it to your own part.
 
 ## Larger parts and finer resolution
 

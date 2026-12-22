@@ -23,6 +23,7 @@ class Settings(BaseModel):
     slot_width: float | None = Field(None, gt=0, le=30000)
     variable_overcut: bool = False
     auto_z: bool = False
+    initial_z_lift: float | None = Field(None, gt=0, le=10000)
     correction_limit: float = Field(.25, gt=0, le=100)
     wall_depth: float | None = Field(None, gt=0, le=10000)
     power_z: float | None = None
@@ -60,6 +61,8 @@ class Settings(BaseModel):
             raise ValueError("Variable overcut requires a nominal edge and a cut side")
         if self.auto_z and self.dialect != "mill":
             raise ValueError("Automatic floor Z requires milling input")
+        if self.initial_z_lift is not None and (not self.auto_z or self.initial_z_lift < self.minimum):
+            raise ValueError("Initial Z lift requires automatic Z and must be at least the minimum gap")
         if self.edge_side != "off":
             if self.dialect != "mill" or self.tip_diameter is None:
                 raise ValueError("Edge offsets require milling input and a round active tip diameter")

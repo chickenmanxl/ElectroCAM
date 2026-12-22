@@ -184,7 +184,7 @@ document.querySelector('.panels').addEventListener('input',()=>{
 $('dialect').onchange=setDialect
 function resetFeedback(){
   $('autoZ').checked=$('variableOvercut').checked=false
-  $('wallDepth').value=''
+  $('wallDepth').value=$('initialZLift').value=''
   $('correctionLimit').value='0.25'
 }
 function resetSource(dialect){

@@ -66,6 +66,12 @@ export function readImportOptions(){
   const auto_z=$('autoZ').checked
   const feedback={variable_overcut,auto_z}
   if(variable_overcut||auto_z){
+    if(auto_z){
+      const lift=$('initialZLift')
+      if(!lift.checkValidity()||(lift.value!==''&&!(lift.valueAsNumber>0)))
+        throw Error('Enter a positive initial Z lift or leave it blank for the target gap.')
+      if(lift.value!=='')feedback.initial_z_lift=lift.valueAsNumber
+    }
     feedback.correction_limit=$('correctionLimit').valueAsNumber
     if(!(feedback.correction_limit>0&&feedback.correction_limit<=100))
       throw Error('Enter a positive correction limit up to 100 mm.')
@@ -106,9 +112,9 @@ export function showReport(job,result=null){
   }
   if(f){
     const range=a=>a.map(x=>Number(x.toFixed(4))).join(' to ')+' mm'
+    if(f.z&&f.lift!=null)text.push('Starting Z lift '+f.lift+' mm')
     if(f.stage==='pilot'){
       text.push('Initial path · run to solve corrections')
-      if(f.z)text.push('Starting Z lift '+f.lift+' mm')
     }else{
       text.push('Revised path · '+f.stations+' samples')
       if(f.xy)text.push('Side overcut '+range(f.side_overcut))

@@ -253,6 +253,7 @@ class Assembly:
                     domain=cfg.domain, radius=cfg.radius, film_radius=cfg.film_radius,
                     thickness=cfg.thickness, voltage=cfg.voltage, conductivity=cfg.conductivity,
                     minimum_gap=cfg.minimum, target_gap=cfg.target, max_feed=cfg.max_feed,
+                    initial_z_lift=self.plan.stats["lift"] if cfg.auto_z else None,
                     requested_threads=cfg.threads, blocks=sum(m.mode != "cmd" for m in self.moves),
                     export_shape=self.window.export_grid.shape if self.window else self.grid.shape,
                     triangles={k: m.GetNumberOfPolys() for k, m in self.meshes.items()},
