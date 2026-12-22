@@ -44,7 +44,19 @@ class ContourTests(unittest.TestCase):
             np.testing.assert_allclose(data['path'][i][0][:2], [-2.9,-1.4])
         self.assertEqual((job.moves[2].line, job.moves[2].feed), (10,10))
 
-    def test_left_right_and_vertical_stack_with_dwell(self):
+    def test_posted_wall_stays_fixed_while_tool_moves_to_other_side(self):
+        for side, sign in [('wall_left', -1), ('wall_right', 1)]:
+            for vector in ([2.,0.], [-2.,0.], [0.,2.], [0.,-2.], [1.2,1.6]):
+                x, y = vector
+                code = f'G1 Z1 F2\nG4 P.1\nG1 X{x} Y{y} F9\nG0 Z4'
+                moves, edges, _ = convert(code, side)
+                np.testing.assert_allclose(edges, [[[0,0,1],[x,y,1]]])
+                delta = sign*np.array([-y,x])/2
+                expected = np.array([[0,0],[0,0],[0,0],[x,y],[x,y]]) + delta
+                np.testing.assert_allclose([m.end[:2] for m in moves], expected)
+                self.assertEqual([m.mode for m in moves], ['G0','G1','G4','G1','G0'])
+
+    def test_legacy_tool_side_and_vertical_stack_with_dwell(self):
         for side, y in [('left',1), ('right',-1)]:
             moves, _, report = convert('G1 Z1 F2\nG4 P.1\nX3 F9\nG0 Z4', side, power_z=2)
             self.assertTrue(report['added_approach'])

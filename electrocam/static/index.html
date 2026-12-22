@@ -84,10 +84,13 @@
             <option value="off">Tool center · use posted XY</option>
             <option value="inside">Edge · inside closed contour</option>
             <option value="outside">Edge · outside closed contour</option>
-            <option value="left">Edge · left of travel</option>
-            <option value="right">Edge · right of travel</option>
+            <option value="wall_left">Wall left · tool right</option>
+            <option value="wall_right">Wall right · tool left</option>
+            <option hidden value="left">Legacy · tool left (wall right)</option>
+            <option hidden value="right">Legacy · tool right (wall left)</option>
           </select></label>
           <div id="edgeOptions" hidden>
+            <p class="hint">Posted XY is the finished wall. Left and right are viewed along travel from above (+Z).</p>
             <p class="hint">Fusion 2D Contour → Compensation Type → Off. Use level passes without leads or ramps.</p>
             <label>Active tip diameter [mm]<input id="tipDiameter" type="number" step="any" min="0" required></label>
             <label>Overcut calibration<select id="calibration">

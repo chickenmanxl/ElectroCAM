@@ -214,7 +214,7 @@ async function loadExample(type){
       $('calibration').value='slot_width'
       $('measurement').value='2.2'
       if(type==='field'){
-        $('edgeSide').value='left'
+        $('edgeSide').value='wall_right'
         $('variableOvercut').checked=$('autoZ').checked=true
         $('wallDepth').value='0.15'
       }

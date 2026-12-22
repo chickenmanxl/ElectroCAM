@@ -65,6 +65,28 @@ class FieldTests(unittest.TestCase):
             if step["line"] in (10,11):
                 self.assertAlmostEqual(step["end"][2]-step["adjustment"][2], -.15)
 
+    def test_variable_offset_probes_toward_posted_wall_and_exports_center(self):
+        for side, sign in [('wall_left', -1), ('wall_right', 1)]:
+            cfg = options(edge_side=side, auto_z=False, side_overcut=None, slot_width=2.2)
+            job = Assembly(cfg, "G0 X-1 Y0\nG1 X1 F10\nG0 Z1.5", {})
+            np.testing.assert_allclose(job.edges[0], [[-1,0,1.2],[1,0,1.2]])
+            np.testing.assert_allclose(job.plan.pilot[0].end[:2], [-1,sign*1.1])
+            def probe(xy):
+                if xy.ndim == 3:
+                    self.assertTrue(np.all(sign*xy[:,:,1] < .2))
+                    self.assertTrue(np.all(sign*np.diff(xy[:,:,1]) < 0))
+                return np.full_like(xy, [-.25, .25])
+            with patch("electrocam.feedback.Heights") as heights:
+                heights.return_value.sample.side_effect = probe
+                rows = list(job.run())
+            preview = next(r for r in rows if r["kind"] == "preview")
+            self.assertEqual(preview["edges"], job.edges)
+            np.testing.assert_allclose([r[0][1] for r in preview["path"]], sign*1.35)
+            replay = parse(rows[-1]["code"], cfg.start, cfg.pitch)
+            cut = [m for m in replay if m.powered and m.mode == "G1"]
+            self.assertTrue(cut)
+            np.testing.assert_allclose([m.end[1] for m in cut], sign*1.35)
+
     def test_window_revisits_and_conservation(self):
         cfg = options(scope="window", auto_z=False, threshold=0)
         code = "G0 X-3.5 Y-2.6\nG1 X.25 F16\nG0 Z1.5"

@@ -21,6 +21,16 @@ function describeOffset(overcut,distance){
   return 'Overcut '+Number(overcut.toFixed(6))+' mm/side · XY offset '+Number(distance.toFixed(6))+' mm'
 }
 
+function sideLabel(side){
+  return {
+    wall_left:'Wall left · tool right (−Y on +X moves)',
+    wall_right:'Wall right · tool left (+Y on +X moves)',
+    left:'Legacy tool left · wall right. Reselect the wall side to change it.',
+    right:'Legacy tool right · wall left. Reselect the wall side to change it.',
+    inside:'Tool inside',outside:'Tool outside'
+  }[side]
+}
+
 function updateEdge(){
   const off=$('edgeSide').value==='off'
   const variable=!off&&$('variableOvercut').checked
@@ -35,7 +45,7 @@ function updateEdge(){
     const cfg=edgeSettings()
     const radius=cfg.tip_diameter/2
     const overcut=cfg.side_overcut??(cfg.slot_width/2-radius)
-    $('edgeSummary').textContent=(variable?'Initial · ':'')+describeOffset(overcut,radius+overcut)
+    $('edgeSummary').textContent=sideLabel(cfg.edge_side)+' · '+(variable?'Initial · ':'')+describeOffset(overcut,radius+overcut)
   }catch(error){
     $('edgeSummary').textContent=error.message
   }
@@ -82,7 +92,16 @@ export function showReport(job,result=null){
   $('pilotKey').hidden=!job.pilot_path.length
   $('edgeKey').hidden=!c
   if(c){
-    text.push(c.contours+' contour(s) · '+c.side,(f?.xy?'Initial · ':'')+describeOffset(c.overcut,c.distance))
+    text.push(c.contours+' contour(s) · '+sideLabel(c.side),(f?.xy?'Initial · ':'')+describeOffset(c.overcut,c.distance))
+    let previous=job.start
+    for(const [end,,mode,powered] of job.path){
+      if(powered&&mode==='G1'&&Math.hypot(end[0]-previous[0],end[1]-previous[1])>1e-8){
+        const xy=p=>'X'+Number(p[0].toFixed(5))+' Y'+Number(p[1].toFixed(5))
+        text.push('First wall point · '+xy(job.edges[0][0]),'Tool center at entry · '+xy(previous))
+        break
+      }
+      previous=end
+    }
     if(c.added_approach)text.push('Added XY rapid at tool start Z. Verify clearance.')
   }
   if(f){

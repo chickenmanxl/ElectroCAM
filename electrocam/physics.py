@@ -17,7 +17,7 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     start: tuple[float, float, float] = (-3.5, -1.5, 1.2)
     dialect: Literal["native", "mill"] = "native"
-    edge_side: Literal["off", "inside", "outside", "left", "right"] = "off"
+    edge_side: Literal["off", "inside", "outside", "wall_left", "wall_right", "left", "right"] = "off"
     tip_diameter: float | None = Field(None, gt=0, le=10000)
     side_overcut: float | None = Field(None, ge=0, le=10000)
     slot_width: float | None = Field(None, gt=0, le=30000)

@@ -120,6 +120,42 @@ class MotionTests(unittest.TestCase):
         mesh = geo.read("final.stl", base64.b64decode(done["stl"]), cfg.pitch)
         self.assertGreater(mesh.GetNumberOfPolys(), 0)
 
+    def test_refined_powered_plunge_and_cross_block_retry_match_export(self):
+        for start, code in [(.36, "G1 Z.15 F10"), (.4, "G1 Z.35 F10\nZ.15")]:
+            for scope in ("window", "full"):
+                cfg = Settings(dialect="mill", domain="jet", scope=scope, segment_length=1,
+                               start=(0,0,start), conductivity=7.01, threshold=0, target=.55)
+                rows = list(Assembly(cfg, code, {}).run())
+                steps = [r for r in rows if r["kind"] == "step"]
+                self.assertGreater(steps[0]["retries"], 0)
+                self.assertGreaterEqual(steps[0]["end"][2]+1e-9, cfg.minimum)
+                self.assertAlmostEqual(steps[-1]["end"][2], .15)
+                moves = [m for m in parse(rows[-1]["code"], cfg.start, cfg.pitch) if m.mode=="G1"]
+                self.assertEqual(len(steps), len(moves))
+                previous, elapsed, charge = np.array(cfg.start), 0., 0.
+                for move, step in zip(moves, steps):
+                    dt = 60*np.linalg.norm(move.end-previous)/move.feed
+                    elapsed += dt
+                    charge += step["amps"]*dt
+                    self.assertAlmostEqual(dt, step["seconds"], places=5)
+                    self.assertAlmostEqual(elapsed, step["elapsed"], places=5)
+                    self.assertGreaterEqual(step["gap"]+1e-9, cfg.minimum)
+                    previous = move.end
+                self.assertAlmostEqual(steps[-1]["removed"], charge*cfg.mm3_per_coulomb, places=5)
+
+    def test_close_wall_feed_and_blocked_plunge(self):
+        cfg = Settings(start=(0,0,.35), domain="jet", dialect="mill", edge_side="wall_left",
+                       tip_diameter=2., side_overcut=.1)
+        rows = list(Assembly(cfg, "G0 Y1.1\nG1 X.25 F10", {}).run())
+        self.assertAlmostEqual(rows[-2]["minimum"], cfg.minimum)
+        np.testing.assert_allclose(rows[-2]["end"], [.25, 0, .35])
+        self.assertGreater(rows[-2]["removed"], 0)
+        for code in ["G0 Z.1", "M5\nG1 Z.1 F10", "G1 Z.1 F10"]:
+            job = Assembly(Settings(start=(0,0,.35)), code, {})
+            with self.assertRaisesRegex(ValueError, "Swept gap"):
+                list(job.run())
+            self.assertEqual(job.removed_volume(), 0)
+
     def test_collision_withholds_output(self):
         with self.assertRaisesRegex(ValueError, "overlaps"):
             Assembly(Settings(start=(0, 0, -1)), "G0 X1", {})

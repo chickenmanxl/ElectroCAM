@@ -40,7 +40,9 @@ def _join(point, before, after, side, radius, tolerance):
 def cut_side(xy, selection):
     if selection in ("inside", "outside"):
         return 1 if Polygon(xy).exterior.is_ccw == (selection == "inside") else -1
-    return 1 if selection == "left" else -1
+    # Positive displaces the tool to the left. The wall is on its opposite
+    # side. Preserve the historical tool-side keys for saved jobs and clients.
+    return {"wall_left": -1, "wall_right": 1, "left": 1, "right": -1}[selection]
 
 
 def offset(xy, selection, radius, pitch):

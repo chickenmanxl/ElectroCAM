@@ -59,6 +59,17 @@ class SelectiveTests(unittest.TestCase):
         loss = np.sum(1-whole[(whole > 0) & (whole < 1)], dtype=float)
         self.assertAlmostEqual(first["removed"], loss*cfg.pitch**3, places=6)
 
+    def test_corner_violation_between_endpoint_and_midpoint(self):
+        fixtures = {"stock": cube(-1,0,-1,0,0,1), "tool": cube(0,.5,0,.5,0,1)}
+        cfg = Settings(start=(.32,.36,0))
+        job = Assembly(cfg, "G0 X.4 Y.28", fixtures)
+        a, b = job.position, job.moves[0].end
+        for p in (a, (a+b)/2, b):
+            self.assertGreater(job.gap(p), cfg.minimum)
+        self.assertAlmostEqual(job.swept_gap(a,b), .34)
+        with self.assertRaisesRegex(ValueError, "Swept gap"):
+            list(job.run())
+
     def test_empty_window_and_obstacle_on_rapid(self):
         cfg = Settings(scope="window", start=(-8, 0, 4))
         rows = []

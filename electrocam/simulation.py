@@ -26,6 +26,8 @@ M30"""
 
 PLAYBACK_BYTES = 24_000_000
 PLAYBACK_INTERVALS = 48
+SWEEP_AXES = np.array([(1,0,0), (0,1,0), (0,0,1), (1,1,0), (1,-1,0),
+                       (1,0,1), (1,0,-1), (0,1,1), (0,1,-1)], float)
 
 
 def shell(a):
@@ -280,6 +282,36 @@ class Assembly:
         hi = lo + np.array(self.grid.shape)*self.cfg.pitch
         return [lo.tolist(), hi.tolist()]
 
+    def swept_gap(self, start, end):
+        """Bound translation against the current (pre-erosion) voxel boxes."""
+        first, last = self.gap(start), self.gap(end)
+        delta = end-start
+        middle = self.gap(start+delta/2)
+        bound = .5*(middle+min(first, last)-np.linalg.norm(delta)/2)
+        if bound >= self.cfg.minimum-1e-9:
+            return bound
+
+        # Resolve ambiguous Lipschitz bounds exactly. For any pair of voxels
+        # the box gap in pitches is max_i |offset_i(t) + integer_i| - 1.
+        # Its minimum is at an endpoint, a zero or a tie of two components.
+        # All such times occur at integer crossings of x, y, z or x +/- y,
+        # x +/- z, y +/- z. Window face distances are affine as well.
+        lo = min(first, middle, last)
+        if lo < self.cfg.minimum-1e-9:
+            return lo  # already witnessed a violation
+        a = start/self.cfg.pitch-self.anchor
+        v = delta/self.cfg.pitch
+        times = set()
+        for axis in SWEEP_AXES:
+            origin, slope = axis @ a, axis @ v
+            if slope:
+                low, high = sorted((origin, origin+slope))
+                for k in range(math.floor(low)+1, math.ceil(high)):
+                    times.add((k-origin)/slope)
+        for t in sorted(times):
+            lo = min(lo, self.gap(start+t*delta))
+        return lo
+
     def segment(self, move, room=math.inf):
         cfg, p = self.cfg, self.cfg.pitch
         pos = self.position
@@ -293,14 +325,22 @@ class Assembly:
         # Refine approaching edges, changing depths and close passages.
         if abs(predicted-gap) > .1*p or direction[2] or gap < cfg.target:
             ds = min(ds, .5*p)
-        end = move.end if length-ds < 1e-10 else pos+direction*ds
-        # The distance field is 1-Lipschitz. Each half interval is bounded by
-        # its endpoint gaps and length, even when it straddles a thin obstacle.
-        middle, last = self.gap((pos+end)/2), self.gap(end)
-        bound = .5*(middle+min(gap, last)-ds/2)
+        # A powered step can start eroding before its nominal endpoint is
+        # clear. Find a safe prefix, then let feed control earn more room.
+        for _ in range(13):
+            end = move.end if length-ds < 1e-10 else pos+direction*ds
+            bound = self.swept_gap(pos, end)
+            if bound >= cfg.minimum-1e-9:
+                break
+            if not move.powered or ds < 2e-6:
+                break
+            ds *= .5
         if bound < cfg.minimum-1e-9:
-            raise ValueError(f"Swept gap bound {bound:.4f} mm below {cfg.minimum:g} mm "
-                             f"near XYZ {np.round(pos, 4)}. Change the path, feed or resolution.")
+            reason = ("No clear powered advance. Check entry clearance, masks and dissolution."
+                      if move.powered else "Power is off. Check the approach, retract and power height.")
+            raise ValueError(f"Swept gap below {cfg.minimum:g} mm near XYZ {np.round(pos, 5)} "
+                             f"(start gap {gap:.6f} mm). {reason}")
+        last = self.gap(end)
         self.worst = min(self.worst, bound)
         field = self.field(pos) if move.powered else None
         if move.mode == "G4":
@@ -345,32 +385,36 @@ class Assembly:
         self.position = end
         return charge/seconds, peak, residual, cells
 
-    def advance(self, move, end, feed, seconds, cancelled):
-        """Try slower feeds if the next half-cell of this move would be blocked."""
-        remaining = move.end-end
+    def advance(self, move, end, feed, seconds, cancelled, following=None):
+        """Retry on the same starting stock when the next powered sweep is blocked."""
+        target = move.end
+        if np.array_equal(target, end) and following and following.mode == "G1" and following.powered:
+            target = following.end
+        remaining = target-end
         length = np.linalg.norm(remaining)
         if not (move.powered and length and feed):
-            return feed, self.integrate(end, seconds, move.powered, cancelled)
+            return feed, seconds, self.integrate(end, seconds, move.powered, cancelled)
         ahead = end + remaining * min(1., .5*self.cfg.pitch/length)
-        if (self.gap(ahead) >= self.cfg.minimum + self.cfg.pitch/4
-                or self.gap(ahead) >= self.gap(end)-1e-9):
-            return feed, self.integrate(end, seconds, True, cancelled)
+        threshold = self.cfg.minimum-1e-9
+        if (self.gap(end) >= threshold + min(length, .5*self.cfg.pitch)
+                or self.swept_gap(end, ahead) >= threshold):
+            return feed, seconds, self.integrate(end, seconds, True, cancelled)
         start, volume = self.position, self.fill.copy()
         elapsed, distance = self.elapsed, self.distance
         for retry in range(7):
             data = self.integrate(end, seconds, True, cancelled)
-            if self.gap(ahead) >= self.cfg.minimum + self.cfg.pitch/8:
+            if self.swept_gap(end, ahead) >= threshold:
                 break
             slower = math.floor(feed*5e5)/1e6
             if retry == 6 or slower < .0001 or np.array_equal(volume, self.fill):
                 break
             self.retries += 1
-            seconds *= feed/slower
+            seconds = 60*np.linalg.norm(end-start)/slower
             feed = slower
             self.position, self.fill = start, volume.copy()
             self.elapsed, self.distance = elapsed, distance
             self.tree = self.cache = self.previous = None
-        return feed, data
+        return feed, seconds, data
 
     def run(self, cancelled=lambda: False):
         if self.plan:
@@ -396,13 +440,13 @@ class Assembly:
         self.timing["mesh"] += perf_counter()-before
         self.next_frame = self.distance+self.frame_spacing
 
-    def checked_motion(self, move, cancelled, pilot, count):
+    def checked_motion(self, move, cancelled, pilot, count, following):
         try:
-            yield from self.motion(move, cancelled, pilot, count)
+            yield from self.motion(move, cancelled, pilot, count, following)
         except ValueError as error:
             raise ValueError(f"Line {move.line}: {error}") from error
 
-    def motion(self, move, cancelled, pilot, count):
+    def motion(self, move, cancelled, pilot, count, following=None):
         # Group only collinear, equal-feed samples within the same source block.
         # Every sample still passes the swept bound and advances stock in order.
         length = np.linalg.norm(move.end-self.position)
@@ -422,7 +466,7 @@ class Assembly:
             if pending and feed != pending["feed"] and not pilot:
                 self.frame(pending)
             distance = float(np.linalg.norm(end-self.position))
-            feed, data = self.advance(move, end, feed, seconds, cancelled)
+            feed, seconds, data = self.advance(move, end, feed, seconds, cancelled, following)
             amps, peak, residual, cells = data
             self.substeps += 1
             if pending and feed != pending["feed"]:
@@ -479,7 +523,8 @@ class Assembly:
                 continue
             if self.plan and m.mode != "G4" and not m.powered and np.array_equal(self.position, m.end):
                 continue
-            for row in self.checked_motion(m, cancelled, pilot, count):
+            following = self.moves[index] if index < len(self.moves) else None
+            for row in self.checked_motion(m, cancelled, pilot, count, following):
                 count = row["segment"]
                 if pilot:
                     yield row

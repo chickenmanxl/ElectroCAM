@@ -1,6 +1,6 @@
 %
 (Field compensation example for default assembly)
-(Nominal wall on left of stock-side cut, Z is target floor)
+(Nominal wall on right of travel, tool center left, Z is target floor)
 G21 G90 G17 G94
 T1 M6
 S1000 M3

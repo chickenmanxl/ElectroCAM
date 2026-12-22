@@ -107,7 +107,11 @@ K = \frac{1000 \eta M}{\rho z F} \quad [\mathrm{mm^3/C}]
 
 Here η is current efficiency, M is molar mass, ρ is density, z is valence and F is approximately 96,485 C/mol. Multiplying K by the qualifying charge gives volume loss. If the threshold is zero, summing mean segment current times the change in elapsed seconds over the CSV should reproduce the reported loss after multiplication by K. A nonzero threshold excludes some current from removal.
 
-The controller samples motion at up to one pitch per internal step, or half a pitch near depth and gap changes. It uses local recession and the approach direction to limit feed and can retry a segment more slowly. Recession accumulates even before a complete voxel disappears. Partly occupied cells remain obstacles until empty. In window mode the outside of the box also limits the reported clearance, so an open-air rapid can show a finite lower bound.
+The controller samples motion at up to one pitch per internal step, or half a pitch near depth and gap changes. It uses local recession and the approach direction to limit feed. A quick clearance estimate can be pessimistic on a level pass. When it falls below the minimum, ElectroCAM checks where the maximum-coordinate distance between voxel boxes could actually reach a minimum, including between the start, midpoint and endpoint.
+
+On a powered approach with too little room for the next normal step, the controller halves the proposed step up to 12 times to find a clear interval. It also looks up to half a pitch ahead, including into the next consecutive powered feed block. If that sweep is blocked, it can retry the current step at half feed up to six times, restoring the starting stock and motion time before each retry. Only the accepted feed and its simulated duration contribute to the exported path and removal. The activity log shows the number of feed retries. No new dwell or power command is inserted for clearance.
+
+The gap check uses the stock **before** each motion sample. Recession accumulates even before a complete voxel disappears. Partly occupied cells remain obstacles until empty. In window mode the outside of the box also limits the reported clearance, so an open-air rapid can show a finite lower bound.
 
 **Read the outputs together.** The time column is cumulative. Current is a segment mean, while peak density is a local maximum. The gap column bounds one segment, and the minimum column tracks the lowest bound so far. The surface is the 50% fill contour. Rounding at the contour can produce a difference between STL volume and the fractional removal ledger.
 
@@ -117,6 +121,8 @@ The controller samples motion at up to one pitch per internal step, or half a pi
 | --- | --- |
 | No connected electrolyte | Check whether the working surface fits in the window, liquid reaches the tool, and masks leave both electrodes exposed. Keep non-cutting travel unpowered. |
 | Current flows but volume stays constant | Compare peak current density with the passivation threshold. |
+| Swept gap during powered travel | Check the reported line and XYZ. A tool starting exactly at minimum clearance cannot advance directly into solid material until there is space. Start higher with a powered approach. Verify the wall side, masking, electrolyte coverage and dissolution threshold. A fixed mask cannot dissolve. |
+| Swept gap with power off | Inspect the rapid or unpowered link and power ceiling. Change the path if needed. Slowing it down cannot create clearance. |
 | Gap unexpectedly small | Inspect the sleeve and fixed mask. Look for grid stair steps, verify the tool origin and repeat at finer pitch. |
 | Solve grid over budget (default 2 million cells) | Switch to a moving window, inspect the local tool bounds and check units. Reducing margin can change the field. |
 | Export grid over budget (default 64 million cells) | Increase pitch or model a smaller workpiece. Shrinking the solve window cannot shrink this grid. |

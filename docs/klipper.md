@@ -40,7 +40,12 @@ For [Fusion 2D Contour](https://help.autodesk.com/cloudhelp/ENU/Fusion-CAM/files
 | Tool center | Leaves XY unchanged. Use for pre-offset, pocket clearing and general 3D paths. |
 | Inside | Into the enclosed area, for example to finish a pocket wall. |
 | Outside | Away from the enclosed area, for example to retain a boss. |
-| Left / Right | On the selected side looking along travel with +Z up. On a +X move left means +Y. Useful for open edges. |
+| Wall left · tool right | The finished wall is on the left as the tool travels, viewed from +Z. On a +X move the center shifts toward −Y. |
+| Wall right · tool left | The finished wall is on the right. On a +X move the center shifts toward +Y. |
+
+**Check the sign before running.** For a posted +X line from X0 Y0 to X10 Y0, a 2 mm diameter and 0.10 mm radial overcut, a left wall stays at Y0 and the center travels from X0 Y−1.10 to X10 Y−1.10. Reversing travel reverses the offset. The report lists the first wall point and tool center at entry separately. In the preview the tool model starts at Assembly XYZ. The pink dashes mark the posted wall and the colored path shows where the center will travel. The approach, plunge, dwell and retract follow the compensated center. Variable overcut probes back toward the same wall.
+
+**Older projects and profiles.** A Legacy entry preserves the prior tool-side choice and saved results. Old left meant tool left (wall right). To put the wall on the left, choose **Wall left · tool right** and run again. Check the XY preview before exporting.
 
 **Calibrate the side overcut.** Use a centered, round active tip of diameter D. Measure a straight, single-pass slot of width W away from its ends, at the wall depth of interest. Match the tool, insulation, work material, electrolyte, flow, voltage, gap, depth and feed schedule. Assuming symmetric removal, the radial overcut is (W − D) / 2. Enter that value or the full slot width in mm. The center offset is D / 2 + overcut, equal to W / 2 for a slot. The target gap in Assembly is a separate feed-control setting.
 
@@ -52,7 +57,7 @@ Try **G-code → Edge sample → Update preview** on the default assembly. Selec
 - The importer linearizes arcs, intersects inside offset lines and rounds outside turns with short segments. It rejects self-crossings, collapsing edges, conflicting entry positions and unsupported powered ramps. An isolated powered plunge has no defined wall. The checks apply to each contour separately. Verify neighboring features, open ends and fixtures yourself.
 - Entry and retract XY follow the shifted contour, keeping vertical moves vertical. If the start is already over the first nominal point, ElectroCAM can add a rapid at the starting Z. Start at a verified clearance height and inspect the approach. The preview, travel limits, gap checks, simulation and exports use the shifted path.
 - The default offset is constant. Enable the options below to vary it or adjust floor depth. Recalibrate when conditions change. The entered diameter is independent of the imported CAD. Match the tip and local origin to the loaded electrode.
-- API callers use `dialect: "mill"`, `edge_side` (`off`, `inside`, `outside`, `left`, `right`), `tip_diameter` and exactly one of `side_overcut` or `slot_width` for a fixed offset. Preview returns nominal `edges`, the shifted `path` and `program.compensation`.
+- API callers use `dialect: "mill"`, `edge_side` (`off`, `inside`, `outside`, `wall_left`, `wall_right`), `tip_diameter` and exactly one of `side_overcut` or `slot_width` for a fixed offset. Preview returns nominal `edges`, the shifted `path` and `program.compensation`. Legacy API keys `left` and `right` continue to name the **tool** side.
 
 ### Variable overcut and automatic Z
 
