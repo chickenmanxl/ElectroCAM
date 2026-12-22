@@ -145,6 +145,11 @@ with sync_playwright() as p:
     page.click("#fieldExample")
     page.wait_for_function("document.querySelector('#autoZ').checked")
     assert page.is_checked("#variableOvercut")
+    assert page.input_value("#zGoal") == "floor"
+    page.select_option("#zGoal","through")
+    page.click("#preview")
+    page.locator("#report").filter(has_text="Automatic Z · Through cut").wait_for()
+    page.select_option("#zGoal","floor")
     page.fill("#correctionLimit", "0")
     page.click("#preview")
     assert "positive correction" in page.locator("#message").inner_text()
@@ -175,5 +180,12 @@ with sync_playwright() as p:
     assert page.locator("#switching").input_value() == "dry"
     text = page.locator("#klipperPreview").input_value()
     assert "Z-0.15" not in text and "SET_PIN" not in text
+    assert not errors, errors
+    page.click("#closePost")
+    page.select_option("#zGoal","through")
+    page.click("#run")
+    page.get_by_text("Through cut incomplete · metal remains", exact=True).wait_for(timeout=150000)
+    assert "max remaining" in page.inner_text("#report")
+    assert "checked stations open" in page.inner_text("#events")
     assert not errors, errors
     browser.close()

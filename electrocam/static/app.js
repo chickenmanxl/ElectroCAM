@@ -184,6 +184,7 @@ document.querySelector('.panels').addEventListener('input',()=>{
 $('dialect').onchange=setDialect
 function resetFeedback(){
   $('autoZ').checked=$('variableOvercut').checked=false
+  $('zGoal').value='floor'
   $('wallDepth').value=$('initialZLift').value=''
   $('correctionLimit').value='0.25'
 }
@@ -440,7 +441,10 @@ async function execute(task,replay=null){
     if(!response.ok)throw Error((await response.json()).detail||response.statusText)
     await consume(response,task,replay)
     monitor.complete()
-    status(replay?'Saved simulation':task==='run'?'Simulation complete':'Preview ready')
+    const report=result?.feedback
+    if(report?.residual_mm>0)status('Through cut incomplete · metal remains','#ffc56f')
+    else if(report?.unmeasured)status('Simulation complete · check Z measurements','#ffc56f')
+    else status(replay?'Saved simulation':task==='run'?'Simulation complete':'Preview ready')
     if(replay){token=replay.run;replaySettings=replay.settings}
   }catch(err){
     controller.abort()

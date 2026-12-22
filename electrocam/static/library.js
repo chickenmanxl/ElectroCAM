@@ -63,6 +63,7 @@ export function setupLibrary({fields,files,state,settings,restore,save,pause}){
     const keys=calibrationName?calibratedKeys:Object.keys(controls)
     if(!('filmSpread' in values))$('filmSpread').value=''
     if(!calibrationName){
+      if(!('zGoal' in values))$('zGoal').value='floor'
       if(!('initialZLift' in values))$('initialZLift').value=''
       const n=Number(values.threads||0)
       $('threads').value='0'

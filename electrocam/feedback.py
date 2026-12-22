@@ -52,17 +52,23 @@ class Heights:
                     np.copyto(current[box], tile, where=np.isfinite(tile))
             # Keep the original height separately: an empty column may be
             # exterior air or it may be a breakthrough during this pass.
-            self.cache[key] = np.stack((surface_z(current, g), surface_z(original, g)), axis=-1)
+            top = surface_z(current, g)
+            original_top = surface_z(original, g)
+            bottom = (g.lower[2] + np.argmax(original, axis=2))*g.pitch
+            # The bottom is useful for wall recession only. Never substitute
+            # it for a missing blind floor. Sum fill to catch thin bridges.
+            self.cache[key] = np.stack((top, original_top, np.where(
+                np.isfinite(top), top, bottom), current.sum(axis=2)*g.pitch), axis=-1)
         return self.cache[key]
 
-    def sample(self, xy):
+    def sample(self, xy, *, wall=False):
         # A station on a stock edge lies half a pitch from the last column
         # center. Interpolate from the material side only, without extending
         # the footprint beyond the original voxel faces.
         q = (xy-self.base.origin[:2])/self.pitch
         indices = np.floor(q).astype(int)
         uv = q-indices
-        values = np.zeros((*xy.shape[:-1], 2))
+        values = np.zeros((*xy.shape[:-1], 4))
         weight = np.zeros(xy.shape[:-1])
         supported = np.zeros(xy.shape[:-1], bool)
         for dx, dy in [(0,0), (0,1), (1,0), (1,1)]:
@@ -74,7 +80,7 @@ class Heights:
                 continue
             points = ij[use]
             keys, group = np.unique(points//self.size, axis=0, return_inverse=True)
-            samples = np.empty((len(points), 2))
+            samples = np.empty((len(points), 4))
             for i, key in enumerate(keys):
                 take = group == i
                 samples[take] = self.patch(tuple(key))[tuple((points[take] % self.size).T)]
@@ -87,8 +93,58 @@ class Heights:
             weight[use] += metal * weights[use]
         self.supported = supported
         values /= np.where(supported, weight, np.nan)[..., None]
+        self.remaining = values[..., 3]
+        if wall:
+            values[..., 0] = values[..., 2]
         values[..., 1] -= values[..., 0]
-        return values
+        return values[..., :2]
+
+    def side(self, xy, unit, extent):
+        """First original stock along wall-facing rays, or around a center path."""
+        if unit is None:
+            angle = np.arange(16)*math.pi/8
+            rays = np.column_stack((np.cos(angle), np.sin(angle)))[None, :, :]
+        else:
+            rays = -unit[:, None, :]
+        n = max(1, math.ceil(2*extent/self.pitch))
+        batch = 100_000 // (n*rays.shape[1])
+        if batch < 1:
+            raise ValueError("Too many side probes. Check tool size and pitch.")
+        radii = np.linspace(extent/n, extent, n)[None,:,None,None]
+        profile = np.empty_like(xy)
+        remaining = np.empty(len(xy))
+        for start in range(0, len(xy), batch):
+            part = slice(start, start+batch)
+            vectors = rays if unit is None else rays[part]
+            probes = xy[part,None,None,:] + radii*vectors[:,None,:,:]
+            samples = self.sample(probes.reshape(len(probes), -1, 2), wall=True)
+            # All-air rays return NaN at every point, including index zero.
+            index = np.arange(len(probes)), self.supported.argmax(axis=1)
+            profile[part], remaining[part] = samples[index], self.remaining[index]
+        return profile, remaining
+
+    def bridges(self, xy):
+        """Maximum remaining metal in any original column touched per XY segment."""
+        # Split at each grid plane. A point exactly on a voxel face or corner
+        # belongs to both sides. Bound memory independently of job length.
+        result = np.full(len(xy)-1, np.nan)
+        coords = xy/self.pitch
+        for i, (a, b) in enumerate(zip(coords, coords[1:])):
+            delta = b-a
+            crossings = [np.array([0.,1.])]
+            for start, stop in zip(a,b):
+                if abs(stop-start) > EPS:
+                    lo, hi = sorted((start, stop))
+                    planes = np.arange(math.floor(lo)+1, math.ceil(hi))
+                    crossings.append((planes-start)/(stop-start))
+            t = np.concatenate(crossings)
+            points = a+t[:,None]*delta
+            boxes = np.unique(np.floor(points[:,None,:]+EPS*np.array(
+                [[-1,-1],[-1,1],[1,-1],[1,1]])).reshape(-1,2), axis=0)
+            self.sample((boxes+.5)*self.pitch)
+            if self.supported.any():
+                result[i] = self.remaining[self.supported].max()
+        return result
 
 
 def reach(loss, radii, depth):
@@ -129,7 +185,7 @@ class Plan:
         self.cfg, self.edges = cfg, edges
         self.seed = report.get("compensation", {}).get("overcut", 0.)
         self.stats = report["feedback"] = dict(stage="pilot", xy=cfg.variable_overcut,
-            z=cfg.auto_z, limit=cfg.correction_limit, lift=(cfg.initial_z_lift or cfg.target) if cfg.auto_z else 0.,
+            z=cfg.auto_z, through=cfg.through_cut, limit=cfg.correction_limit, lift=(cfg.initial_z_lift or cfg.target) if cfg.auto_z else 0.,
             wall_depth=cfg.wall_depth, clipped=0, missing=0)
         self.blocks, self.passes = [], {}
         pos = np.array(cfg.start)
@@ -172,7 +228,7 @@ class Plan:
             points = self.nominal[section]
             closed = np.linalg.norm(points[-1,:2]-points[0,:2]) < EPS
             self.sections[end] = section, closed, k
-            if cfg.variable_overcut:
+            if edges:
                 self.direction[section] = normals(points, cut_side(edges[k], cfg.edge_side), closed)
             if cfg.auto_z:
                 entry = np.searchsorted(self.dwell, self.dwell[start])
@@ -188,7 +244,8 @@ class Plan:
                 if move.powered and not linked[i]:
                     raise ValueError(f"Line {move.line}: Isolated powered motion has no floor reference.")
         self.pilot = self.build()
-        self.max_error = 0.
+        self.max_error = None
+        self.final = {}
 
     def build(self):
         points = self.nominal.copy()
@@ -235,54 +292,119 @@ class Plan:
         cfg = self.cfg
         surface = Heights(job)
         xy = self.points[section,:2]
-        floor, depth = surface.sample(xy).T
-        if cfg.auto_z and not np.all(np.isfinite(floor)):
-            missing = ~np.isfinite(floor)
-            x, y = xy[missing][0]
-            if not surface.supported[missing][0]:
-                raise ValueError(f"Automatic Z center outside stock near X{x:.4f} Y{y:.4f}. "
-                                 "Check the start, wall side and XY offset.")
-            raise ValueError(f"Automatic Z detected breakthrough near X{x:.4f} Y{y:.4f}. "
-                             f"No floor at {missing.sum()} of {len(xy)} stations. "
-                             "Increase the initial Z lift or use shallower passes.")
-        if not np.any(depth > 1e-10):
+        stats = self.stats if pilot else self.final
+        direction = self.direction[section]
+        unit = direction/np.linalg.norm(direction, axis=1)[:, None] if self.edges else None
+        blind = cfg.auto_z and not cfg.through_cut
+        floor, depth = surface.sample(xy, wall=not blind).T
+        outside = np.zeros(len(xy), dtype=bool)
+        if not np.isfinite(floor).all():
+            outside = ~surface.supported
+            lost = ~np.isfinite(floor) & ~outside
+            if blind and lost.any():
+                x, y = xy[lost][0]
+                raise ValueError(f"Automatic Z detected breakthrough near X{x:.4f} Y{y:.4f}. "
+                                 f"No floor at {lost.sum()} of {len(xy)} stations. "
+                                 "Select Through cut for intentional breakthrough or increase the initial Z lift.")
+        # Retain the interpolated station reading as well as the exact
+        # intervening column checks. Side probes change the sampled arrays.
+        remaining = surface.remaining.copy() if cfg.through_cut else None
+        if outside.any():
+            # A cathode can machine with its flank. Probe actual dissolution,
+            # never the original air between the center and the workpiece.
+            if unit is None:
+                extent = max(map(abs, job.meshes["tool"].GetBounds()[:4])) + cfg.target
+            else:
+                extent = cfg.tip_diameter/2 + self.seed + cfg.correction_limit
+            side, metal = surface.side(xy[outside], None if unit is None else unit[outside], extent)
+            depth[outside] = side[:,1]
+            floor[outside] = np.where((metal > 0) & (side[:,1] > 1e-10), side[:,0], np.nan)
+            if cfg.through_cut:
+                remaining[outside] = metal
+            stats["outside"] = stats.get("outside", 0) + int(outside.sum())
+        if not outside.any() and not np.any(depth > 1e-10):
             raise ValueError("No measurable dissolution under the pass. Check power, stock and process.")
         if cfg.auto_z:
-            error = self.nominal[section,2]-floor
-            peak = float(np.max(np.abs(error)))
-            if not pilot:
-                self.max_error = max(self.max_error, peak)
-                return
-            self.stats["initial_error"] = max(self.stats.get("initial_error", 0), peak)
-            # Positive error means the predicted floor is too low. Raise the tip.
-            change = smooth(error, closed)
-            lower = max(-cfg.correction_limit, cfg.minimum-self.stats["lift"])
-            limited = np.clip(change, lower, cfg.correction_limit)
-            self.stats["clipped"] += int(np.count_nonzero(change != limited))
-            self.z[section] += limited
+            self.measure_z(surface, section, closed, floor, remaining, pilot)
         if cfg.variable_overcut and pilot:
-            direction = self.direction[section]
-            unit = direction/np.linalg.norm(direction, axis=1)[:, None]
-            radius = cfg.tip_diameter/2
-            span = self.seed+cfg.correction_limit
-            count = max(2, math.ceil(2*span/cfg.pitch)+1)
-            if count*len(xy) > 2_000_000:
-                raise ValueError("Too many wall probes. Reduce correction limit or split the path.")
-            radii = np.linspace(radius, radius+span, count)
-            loss = surface.sample(xy[:,None,:]-unit[:,None,:]*radii[None,:,None])[:,:,1]
-            threshold = depth/2 if cfg.wall_depth is None else np.full_like(depth, cfg.wall_depth)
-            width = reach(loss, radii, threshold)
-            missing = ~np.isfinite(width) | ~(depth > 1e-10)
-            self.stats["missing"] += int(missing.sum())
-            if missing.all():
-                raise ValueError("No supported wall samples. Check stock and edge side.")
-            raw = np.where(missing, self.seed, width-radius)
-            delta = smooth(raw-self.seed, closed)
-            # At a miter the true XY displacement can exceed the normal offset.
-            limit = cfg.correction_limit/np.linalg.norm(direction, axis=1)
-            self.stats["clipped"] += int(np.count_nonzero((abs(delta) >= limit-1e-10) |
-                                                          (raw >= span-1e-10)))
-            self.xy[section] = np.where(missing, 0., np.clip(delta, -limit, limit))
+            self.measure_wall(surface, section, closed, unit, outside, depth)
+
+    def measure_z(self, surface, section, closed, floor, remaining, pilot):
+        cfg = self.cfg
+        stats = self.stats if pilot else self.final
+        xy = self.points[section,:2]
+        if cfg.through_cut:
+            # Check every centerline column, even between widely spaced
+            # stations. At off-stock stations also check the near flank.
+            spans = surface.bridges(xy)
+            remaining[:-1] = np.fmax(remaining[:-1], spans)
+            remaining[1:] = np.fmax(remaining[1:], spans)
+            if closed:
+                remaining[[0,-1]] = np.fmax(remaining[0], remaining[-1])
+            valid = np.isfinite(remaining)
+            stats["checked"] = stats.get("checked", 0) + int(valid.sum())
+            stats["open"] = stats.get("open", 0) + int((remaining == 0).sum())
+            if valid.any():
+                stats["residual_mm"] = max(stats.get("residual_mm", 0.), float(remaining[valid].max()))
+            error = -remaining
+        else:
+            valid = np.isfinite(floor)
+            error = self.nominal[section,2]-floor
+            if valid.any():
+                peak = float(np.max(np.abs(error[valid])))
+                if pilot:
+                    self.stats["initial_error"] = max(self.stats.get("initial_error", 0), peak)
+                else:
+                    self.max_error = max(self.max_error or 0., peak)
+        stats["unmeasured"] = stats.get("unmeasured", 0) + int((~valid).sum())
+        if not pilot:
+            return
+        # Keep the initial lift at unsupported stations. Through cuts
+        # only lower the tip where metal remains, within both limits.
+        change = smooth(np.where(valid, error, 0.), closed)
+        change[~valid] = 0.
+        if cfg.through_cut:
+            change[remaining == 0] = 0.
+        lower = max(-cfg.correction_limit, cfg.minimum-self.stats["lift"])
+        limited = np.clip(change, lower, cfg.correction_limit)
+        self.stats["clipped"] += int(np.count_nonzero(change != limited))
+        self.z[section] += limited
+
+    def measure_wall(self, surface, section, closed, unit, outside, depth):
+        cfg = self.cfg
+        xy = self.points[section,:2]
+        direction = self.direction[section]
+        radius = cfg.tip_diameter/2
+        span = self.seed+cfg.correction_limit
+        count = max(2, math.ceil(2*span/cfg.pitch)+1)
+        if count*len(xy) > 2_000_000:
+            raise ValueError("Too many wall probes. Reduce correction limit or split the path.")
+        radii = np.linspace(radius, radius+span, count)
+        probes = xy[:,None,:]-unit[:,None,:]*radii[None,:,None]
+        loss = surface.sample(probes, wall=True)[:,:,1]
+        threshold = depth/2 if cfg.wall_depth is None else np.full_like(depth, cfg.wall_depth)
+        if cfg.through_cut and cfg.wall_depth is None:
+            # Trace the boundary between empty and surviving columns.
+            loss = np.where(surface.supported, (surface.remaining == 0).astype(float), np.nan)
+            threshold = np.full_like(depth, .5)
+        # An exterior ray may start in air. Ignore that prefix only;
+        # internal voids still invalidate a crossing.
+        if outside.any():
+            first = np.isfinite(loss).argmax(axis=1)
+            leading = outside[:,None] & (np.arange(count) < first[:,None])
+            loss = np.where(leading, threshold[:,None], loss)
+        width = reach(loss, radii, threshold)
+        missing = ~np.isfinite(width) | ~(depth > 1e-10)
+        self.stats["missing"] += int(missing.sum())
+        if missing.all() and not outside.any() and not cfg.through_cut:
+            raise ValueError("No supported wall samples. Check stock and edge side.")
+        raw = np.where(missing, self.seed, width-radius)
+        delta = smooth(raw-self.seed, closed)
+        limit = cfg.correction_limit/np.linalg.norm(direction, axis=1)
+        self.stats["clipped"] += int(np.count_nonzero((abs(delta) >= limit-1e-10) |
+                                                      (raw >= span-1e-10)))
+        self.xy[section] = np.where(missing, 0., np.clip(delta, -limit, limit))
+        if not cfg.through_cut or cfg.wall_depth is not None:
             self.stats["shallow"] = self.stats.get("shallow", 0) + int(np.count_nonzero(depth < threshold))
 
     def corrected(self):

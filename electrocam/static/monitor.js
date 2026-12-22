@@ -67,6 +67,12 @@ export function createMonitor(save){
     save(lines.concat(history).join('\n'),'txt','ElectroCAM-log')
   }
   const fixed=(n,digits=3)=>n==null?'—':n.toFixed(digits)
+  function measurements(f){
+    if(f?.outside)event(fmt(f.outside)+' off-stock centers · probing the tool side')
+    if(f?.unmeasured)event(fmt(f.unmeasured)+' stations without Z measurements',true)
+    if(f?.checked)event('Through cut · '+fmt(f.open)+'/'+fmt(f.checked)+' checked stations open · max remaining '+
+      fixed(f.residual_mm,5)+' mm',f.residual_mm>0)
+  }
   function configuration(d){
     if(!d.domain)return
     rapid=d.rapid
@@ -86,7 +92,7 @@ export function createMonitor(save){
     }
     event('Gap · minimum '+fmt(d.minimum_gap)+' mm · target '+fmt(d.target_gap)+' mm · feed cap '+
       fmt(d.max_feed)+' mm/min · requested threads '+(d.requested_threads||'Auto'))
-    if(d.initial_z_lift!=null)event('Automatic Z · initial lift '+fmt(d.initial_z_lift)+' mm above posted floor')
+    if(d.initial_z_lift!=null)event('Automatic Z · initial lift '+fmt(d.initial_z_lift)+' mm above posted Z')
     event('Path · '+fmt(d.blocks)+' blocks · '+fmt(d.length)+' mm · segment target '+
       (d.spacing?fmt(d.spacing)+' mm':'pitch-based')+
       (d.spacing>d.requested+1e-8?' (raised from '+fmt(d.requested)+' mm to fit the segment cap)':''))
@@ -218,6 +224,7 @@ export function createMonitor(save){
         model(d)
         if(d.program.feedback?.stage==='corrected'){
           const f=d.program.feedback
+          measurements(f)
           event('Pilot complete · '+fmt(f.stations)+' stations · '+f.clipped+' clipped · '+f.missing+' missing'+
             (f.initial_error==null?'':' · floor error '+fixed(f.initial_error,5)+' mm'))
         }
@@ -240,6 +247,7 @@ export function createMonitor(save){
         break
       case 'rebuild':phase('Rebuilding full workpiece');break
       case 'done':
+        measurements(d.feedback)
         phase(replay?'Restoring exports':'Finalizing exports')
         if(d.triangles)event('STL · '+fmt(d.triangles)+' triangles'+(d.simplified?' · simplified preview':'')+
           (d.floor_error==null?'':' · final floor error '+fixed(d.floor_error,5)+' mm'))

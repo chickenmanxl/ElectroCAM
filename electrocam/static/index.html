@@ -105,11 +105,16 @@
               <p class="hint">Depth below the original surface. The calibrated overcut sets the starting path.</p>
             </div>
           </div>
-          <label class="check"><input type="checkbox" id="autoZ">Automatic Z · posted Z is the floor</label>
+          <label class="check"><input type="checkbox" id="autoZ">Automatic Z</label>
           <div id="feedbackOptions" hidden>
             <div id="floorHelp">
+              <label>Cut goal<select id="zGoal">
+                <option value="floor">Blind cut · posted Z is the floor</option>
+                <option value="through">Through cut · remove remaining metal</option>
+              </select></label>
               <label>Initial Z lift [mm]<input id="initialZLift" type="number" step="any" min="0" max="10000" placeholder="Use target gap"></label>
-              <p class="hint">Tip Z = posted floor Z + lift. Increase lift for a shallower trial. The target gap still controls feed. Use a vertical approach.</p>
+              <p class="hint" id="goalHelp"></p>
+              <p class="hint">Start with a vertical approach. Off-stock centers use side measurements where available. Unmeasured stations keep their starting lift.</p>
             </div>
             <label>Max change from initial offset [mm]<input type="number" id="correctionLimit" value="0.25" step="any" min="0" max="100"></label>
             <p class="hint">Preview shows the initial path. Run measures dissolution, then simulates the revised path on fresh stock.</p>

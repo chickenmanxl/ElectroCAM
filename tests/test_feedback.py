@@ -61,6 +61,104 @@ class FieldTests(unittest.TestCase):
         self.assertTrue(all(r["gap"] >= cfg.minimum-1e-9
                             for r in rows if r["kind"] in ("planning", "step")))
 
+    def test_off_stock_flank_solves_and_rechecks_the_revised_cut(self):
+        # The reported center is a full radius beyond the stock at Y -4.
+        cfg = options(start=(-3.5,-4,1.2), edge_side="wall_left", pitch=.25,
+                      minimum=.25, target=.5, segment_length=.5, tip_diameter=2,
+                      side_overcut=0, wall_depth=None, conductivity=7.01)
+        code = "G1 Z-.5 F2\nX-2.5 F2\nG0 Z1.5"
+        for through in (False, True):
+            job = Assembly(cfg.model_copy(update={"through_cut": through}), code, {})
+            np.testing.assert_allclose(job.plan.points[2], [-3.5,-5,0])
+            rows = list(job.run())
+            json.dumps(rows, allow_nan=False)
+            self.assertEqual(rows[-1]["kind"], "done")
+            self.assertGreater(job.removed_volume(), 0)
+            self.assertTrue(all(r["gap"] >= cfg.minimum-1e-9
+                                for r in rows if r["kind"] in ("planning","step")))
+            pilot = job.plan.stats
+            final = rows[-1]["feedback"]
+            self.assertEqual(pilot["outside"], 3)
+            self.assertEqual(pilot["missing"], 0)
+            self.assertEqual(final["outside"], 3)
+            if through:
+                self.assertIsNone(rows[-1]["floor_error"])
+                self.assertEqual(pilot["open"], 3)
+                self.assertLess(final["open"], final["checked"])
+                self.assertGreater(final["residual_mm"], 0)
+            else:
+                self.assertEqual(pilot["unmeasured"], 3)
+                self.assertIsNone(pilot.get("initial_error"))
+                self.assertIsNotNone(rows[-1]["floor_error"])
+
+    def test_off_stock_floor_uses_side_depth_or_keeps_lift(self):
+        for scope in ("full", "window"):
+            for edge in (True, False):
+                cfg = Settings(dialect="mill", scope=scope, margin=3, auto_z=True,
+                               start=(-3.5,-4 if edge else -5,1.2), segment_length=1,
+                               **(dict(edge_side="wall_left",tip_diameter=2,side_overcut=0) if edge else {}))
+                job = Assembly(cfg, "G1 Z-.5 F2\nX-2.5 F2\nG0 Z1.5", {})
+                end, start = next(iter(job.plan.passes.items()))
+                job.fill[:,:,-job.grid.lower[2]-1:] = 0
+                job.plan.measure(job, end, True)
+                job.plan.corrected()
+                np.testing.assert_allclose(job.plan.points[start:end+1,2], .05)
+                self.assertEqual(job.plan.stats["outside"], 2)
+                self.assertAlmostEqual(job.plan.stats["initial_error"], .25)
+        cfg = options(start=(-3.5,-5,1.2), edge_side="wall_left", segment_length=1)
+        job = Assembly(cfg, "G1 Z-.5 F2\nX-2.5 F2\nG0 Z1.5", {})
+        rows = list(job.run())
+        self.assertIsNone(rows[-1]["floor_error"])
+        self.assertEqual(rows[-1]["feedback"]["unmeasured"], 2)
+        self.assertEqual(job.plan.stats["missing"], 2)
+        np.testing.assert_allclose(job.plan.points[:,:2], job.plan.nominal[:,:2])
+        np.testing.assert_allclose(job.plan.stats["z_lift"], cfg.target)
+
+    def test_off_stock_variable_xy_skips_air_before_stock(self):
+        cfg = options(start=(-3.5,-4,1.2), edge_side="wall_left", segment_length=1,
+                      tip_diameter=2, side_overcut=.5, wall_depth=.25, auto_z=False)
+        job = Assembly(cfg, "G1 Z.5 F2\nX-2.5 F2\nG0 Z1.5", {})
+        end, start = next(iter(job.plan.passes.items()))
+        # The first half millimeter of the wall ray is exterior air.
+        # Recession in the first stock column reaches the requested depth.
+        i,j,k = np.rint(np.array([0,-4,0])/cfg.pitch).astype(int)-job.grid.lower
+        job.fill[:, j, k-2:] = 0
+        job.plan.measure(job, end, True)
+        job.plan.corrected()
+        self.assertEqual(job.plan.stats["missing"], 0)
+        self.assertTrue(np.all(job.plan.points[start:end+1,1] < -5.5))
+
+    def test_through_cut_finds_fractional_bridge_between_stations(self):
+        with self.assertRaisesRegex(ValueError, "requires automatic Z"):
+            Settings(through_cut=True, dialect="mill")
+        for scope in ("full","window"):
+            cfg = Settings(start=(-1,0,1.2), dialect="mill", auto_z=True, through_cut=True,
+                           segment_length=2, scope=scope, margin=3, correction_limit=.1)
+            job = Assembly(cfg,"G1 Z-2 F2\nX1 F2\nG0 Z1.5",{})
+            end, start = next(iter(job.plan.passes.items()))
+            self.assertEqual(end-start, 1)
+            i,j,k = -job.grid.lower
+            job.fill[i-5:i+5,j-1:j+1,:] = 0
+            job.fill[i,j-1,k-8] = .5
+            job.plan.measure(job, end, True)
+            self.assertEqual(job.plan.stats["open"], 0)
+            self.assertAlmostEqual(job.plan.stats["residual_mm"], .125)
+            job.plan.corrected()
+            np.testing.assert_allclose(job.plan.points[start:end+1,2], -1.3)
+            job.fill[i,j-1,k-8] = 0
+            job.plan.measure(job, end, False)
+            self.assertEqual(job.plan.final["checked"], 2)
+            self.assertEqual(job.plan.final["open"], 2)
+            self.assertEqual(job.plan.final["residual_mm"], 0.)
+            self.assertIsNone(job.plan.max_error)
+
+    def test_blind_center_still_rejects_breakthrough_after_air_entry(self):
+        cfg = Settings(dialect="mill", auto_z=True, start=(-7,0,1.2), segment_length=.5)
+        job = Assembly(cfg,"G1 Z-.5 F2\nX-5 F2\nG0 Z1.5",{})
+        job.fill[:] = 0
+        with self.assertRaisesRegex(ValueError, "breakthrough near X-6.0000"):
+            job.plan.measure(job, next(iter(job.plan.passes)), True)
+
     def test_initial_lift_is_independent_of_gap_and_bounded_on_correction(self):
         for params in [dict(initial_z_lift=.09), dict(initial_z_lift=1., auto_z=False)]:
             with self.assertRaisesRegex(ValueError, "Initial Z lift"):
@@ -130,7 +228,7 @@ class FieldTests(unittest.TestCase):
             job = Assembly(cfg, "G0 X-1 Y0\nG1 X1 F10\nG0 Z1.5", {})
             np.testing.assert_allclose(job.edges[0], [[-1,0,1.2],[1,0,1.2]])
             np.testing.assert_allclose(job.plan.pilot[0].end[:2], [-1,sign*1.1])
-            def probe(xy):
+            def probe(xy, *, wall=False):
                 if xy.ndim == 3:
                     self.assertTrue(np.all(sign*xy[:,:,1] < .2))
                     self.assertTrue(np.all(sign*np.diff(xy[:,:,1]) < 0))
@@ -180,7 +278,7 @@ class FieldTests(unittest.TestCase):
             job = Assembly(cfg, code, {})
             end = next(iter(job.plan.passes))
             start = job.plan.passes[end]
-            def probe(xy):
+            def probe(xy, *, wall=False):
                 depth = .2 if xy.ndim == 2 else .25
                 return np.full_like(xy, [-depth, depth])
             with patch("electrocam.feedback.Heights") as heights:

@@ -568,5 +568,6 @@ class Assembly:
         mesh = geo.closed(surface, limit=2_000_000)
         preview = display_mesh(mesh)
         floor_error = self.plan.max_error if self.cfg.auto_z else None
-        yield dict(kind="done", triangles=mesh.GetNumberOfPolys(), floor_error=floor_error, code="\n".join(out)+"\n", mesh=geo.packed(preview),
+        yield dict(kind="done", triangles=mesh.GetNumberOfPolys(), floor_error=floor_error,
+                   feedback=self.plan.final if self.plan else None, code="\n".join(out)+"\n", mesh=geo.packed(preview),
                    simplified=preview is not mesh, stl=geo.stl(mesh))

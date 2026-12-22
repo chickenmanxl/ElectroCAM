@@ -35,6 +35,11 @@ function updateEdge(){
   const off=$('edgeSide').value==='off'
   const variable=!off&&$('variableOvercut').checked
   $('wallOptions').hidden=!variable
+  const through=$('autoZ').checked&&$('zGoal').value==='through'
+  $('goalHelp').textContent=through
+    ? 'Trial tip Z = posted Z + lift. Auto-Z lowers the tip where metal remains. Check the revised result for bridges.'
+    : 'Trial tip Z = posted floor Z + lift. Increase lift for a shallower trial. The target gap still controls feed.'
+  $('wallDepth').placeholder=through?'Through opening':'Half local cut depth'
   $('floorHelp').hidden=!$('autoZ').checked
   $('feedbackOptions').hidden=!variable&&!$('autoZ').checked
   $('edgeOptions').hidden=off
@@ -67,6 +72,7 @@ export function readImportOptions(){
   const feedback={variable_overcut,auto_z}
   if(variable_overcut||auto_z){
     if(auto_z){
+      if($('zGoal').value==='through')feedback.through_cut=true
       const lift=$('initialZLift')
       if(!lift.checkValidity()||(lift.value!==''&&!(lift.valueAsNumber>0)))
         throw Error('Enter a positive initial Z lift or leave it blank for the target gap.')
@@ -112,6 +118,7 @@ export function showReport(job,result=null){
   }
   if(f){
     const range=a=>a.map(x=>Number(x.toFixed(4))).join(' to ')+' mm'
+    if(f.through)text.push('Automatic Z · Through cut')
     if(f.z&&f.lift!=null)text.push('Starting Z lift '+f.lift+' mm')
     if(f.stage==='pilot'){
       text.push('Initial path · run to solve corrections')
@@ -122,7 +129,16 @@ export function showReport(job,result=null){
       if(f.clipped)text.push(f.clipped+' corrections reached a limit')
       if(f.shallow)text.push(f.shallow+' initial samples shallower than the wall measurement depth')
       if(f.missing)text.push(f.missing+' wall samples kept the initial offset')
-      if(result?.floor_error!=null){
+      for(const [label,stats] of [['Initial',f],['Revised',result?.feedback]]){
+        if(!stats)continue
+        if(stats.outside)text.push(label+' · '+stats.outside+' off-stock centers')
+        if(stats.unmeasured)text.push(label+' · '+stats.unmeasured+' stations without a Z measurement')
+        if(stats.checked)text.push(label+' · '+stats.open+'/'+stats.checked+' through at checked stations · max remaining '+stats.residual_mm.toFixed(5)+' mm')
+      }
+      if(f.unmeasured)text.push('Kept the initial lift where Z could not be measured.')
+      if(result?.feedback?.residual_mm>0)text.push('Metal remains. Review the through cut before export.')
+      if(result?.floor_error!=null&&f.initial_error==null)text.push('Max revised floor error '+result.floor_error.toFixed(4)+' mm')
+      if(result?.floor_error!=null&&f.initial_error!=null){
         text.push('Max floor error · initial '+f.initial_error.toFixed(4)+' mm · revised '+result.floor_error.toFixed(4)+' mm')
         if(result.floor_error>f.initial_error)text.push('Floor error increased. Review before export.')
       }
@@ -131,7 +147,8 @@ export function showReport(job,result=null){
   if(p.ignored.length)text.push('Source words removed: '+p.ignored.join(', '))
   if(p.retracts.length)text.push('Replaced retracts on lines '+p.retracts.join(', '))
   if(!p.powered)text.push('No dissolution requested. Check power state and height.')
-  $('report').classList.toggle('warn',!!p.retracts.length||!p.powered||!!f?.clipped||!!f?.missing||!!f?.shallow||result?.floor_error>f?.initial_error)
+  $('report').classList.toggle('warn',!!p.retracts.length||!p.powered||!!f?.clipped||!!f?.missing||!!f?.shallow||
+    !!f?.unmeasured||!!result?.feedback?.unmeasured||result?.feedback?.residual_mm>0||result?.floor_error>f?.initial_error)
   $('report').textContent=text.join('\n')
   $('report').hidden=false
 }

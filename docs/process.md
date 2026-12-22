@@ -123,8 +123,9 @@ The gap check uses the stock **before** each motion sample. Recession accumulate
 | Current flows but volume stays constant | Compare peak current density with the passivation threshold. |
 | Swept gap during powered travel | Check the reported line and XYZ. A tool starting exactly at minimum clearance cannot advance directly into solid material until there is space. Start higher with a powered approach. Verify the wall side, masking, electrolyte coverage and dissolution threshold. A fixed mask cannot dissolve. |
 | Swept gap with power off | Inspect the rapid or unpowered link and power ceiling. Change the path if needed. Slowing it down cannot create clearance. |
-| Automatic Z detected breakthrough | The trial or revised cut removed all metal in a column needed to measure the floor. Inspect the indicated XY, increase **Initial Z lift** or try shallower passes. Changing minimum gap alone cannot restore a lost floor. |
-| Automatic Z center outside stock | Check the original work coordinates and wall side. A center directly on a stock edge is supported, but points beyond the voxel faces are outside. |
+| Automatic Z detected breakthrough | The trial or revised cut removed all metal in a column needed to measure the floor. For intentional breakthrough select **Automatic Z → Cut goal → Through cut**. For a blind cut inspect the indicated XY, increase **Initial Z lift** or try shallower passes. Changing minimum gap alone cannot restore a lost floor. |
+| Off-stock centers | Side cutting is allowed. Measurements use nearby stock where available. Check the wall side, wetting and active geometry if stations lack Z measurements. |
+| Through cut incomplete | The revised path left metal. Inspect the maximum remaining thickness and the final mesh. Check the posted Z, initial lift and correction limit. See [through-cut setup](klipper.md#variable-overcut-and-automatic-z). |
 | Gap unexpectedly small | Inspect the sleeve and fixed mask. Look for grid stair steps, verify the tool origin and repeat at finer pitch. |
 | Solve grid over budget (default 2 million cells) | Switch to a moving window, inspect the local tool bounds and check units. Reducing margin can change the field. |
 | Export grid over budget (default 64 million cells) | Increase pitch or model a smaller workpiece. Shrinking the solve window cannot shrink this grid. |
